@@ -4,11 +4,14 @@ import { getMessages } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { routing } from "@/i18n/routing";
 import { Providers } from "@/components/layout/providers";
+import { siteUrl } from "@/lib/site";
 import "@/app/globals.css";
 
 export const metadata: Metadata = {
   title: "VetApp",
   description: "Veterinary management application",
+  metadataBase: new URL(siteUrl),
+  icons: { icon: "/images/vetapp-logo.png" },
 };
 
 export default async function LocaleLayout({

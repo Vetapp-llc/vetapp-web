@@ -35,8 +35,7 @@ Column mapping was confirmed against the legacy PHP writer
 the API's `card`/`cash` on write. Without that, new payments would not
 appear in the clinic's existing reports, which GROUP BY that column.
 
-Verified against real data: 2026-07-07 = 5,840 card + 1,345 cash =
-**7,185 GEL**, matching the row-level history.
+The aggregate matched the row-level history in the verification.
 
 ### 2. Same bug in `shop`
 

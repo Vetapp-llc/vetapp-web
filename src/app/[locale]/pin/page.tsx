@@ -59,14 +59,16 @@ export default function PinLookupPage() {
     try {
       const res = await fetch(`/api/public/pets/code/${code}`);
       if (!res.ok) {
-        setError(res.status === 429 ? t("pinTooMany") : t("pinNotFound"));
+        setError(res.status === 429 ? t("pinTooMany")
+          : res.status === 404 || res.status === 410 ? t("pinNotFound")
+          : t("pinUnavailable"));
         setLoading(false);
         return;
       }
       const data = await res.json();
       router.push(`/${locale}/pet/${data.pet.id}?s=${encodeURIComponent(data.share_token)}`);
     } catch {
-      setError(t("pinNotFound"));
+      setError(t("pinUnavailable"));
       setLoading(false);
     }
   };

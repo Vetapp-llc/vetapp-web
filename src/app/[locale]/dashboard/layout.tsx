@@ -3,9 +3,10 @@
 import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { Link, usePathname, useRouter } from "@/i18n/navigation";
+import { Link, usePathname } from "@/i18n/navigation";
 import { LocaleToggle } from "@/components/locale-toggle";
-import { getClinicInfo, getStoredSession, clearSession } from "@/lib/utils/session";
+import { getClinicInfo, signOut } from "@/lib/utils/session";
+import { PortalAccess } from "@/components/layout/portal-access";
 import { DashboardViewProvider, useDashboardView } from "@/lib/context/DashboardViewContext";
 import type { ViewId } from "@/lib/context/DashboardViewContext";
 
@@ -117,24 +118,11 @@ function NavMenuDropdown() {
 function NavBar() {
   const t = useTranslations("dashboard");
   const ta = useTranslations("admin");
-  const router = useRouter();
   const pathname = usePathname();
   const { setView } = useDashboardView();
-  const [clinicName, setClinicName] = useState("");
-  const [hasToken, setHasToken] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  useEffect(() => {
-    const info = getClinicInfo();
-    if (info?.companyName) setClinicName(info.companyName);
-    setHasToken(!!getStoredSession()?.accessToken);
-    setIsAdmin(info?.groupId === "4");
-  }, []);
-
-  const handleLogout = () => {
-    clearSession();
-    router.push("/login");
-  };
+  const clinic = getClinicInfo();
+  const clinicName = clinic?.companyName;
+  const isAdmin = clinic?.groupId === "4";
 
   return (
     <nav className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl">
@@ -174,10 +162,10 @@ function NavBar() {
         </div>
 
         <div className="flex items-center gap-3">
-          {hasToken && !isAdmin && <NavMenuDropdown />}
+          {!isAdmin && <NavMenuDropdown />}
           <LocaleToggle />
           <button
-            onClick={handleLogout}
+            onClick={signOut}
             className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium text-foreground-muted transition-all hover:border-red-200 hover:bg-red-50 hover:text-red-600 active:scale-[0.97] cursor-pointer"
           >
             {t("logout")}
@@ -194,11 +182,13 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <DashboardViewProvider>
-      <div className="flex min-h-screen flex-col bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd]">
-        <NavBar />
-        <main className="flex-1">{children}</main>
-      </div>
-    </DashboardViewProvider>
+    <PortalAccess>
+      <DashboardViewProvider>
+        <div className="flex min-h-screen flex-col bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd]">
+          <NavBar />
+          <main className="flex-1">{children}</main>
+        </div>
+      </DashboardViewProvider>
+    </PortalAccess>
   );
 }

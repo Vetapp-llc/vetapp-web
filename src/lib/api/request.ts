@@ -1,4 +1,4 @@
-import { getStoredSession } from "@/lib/utils/session";
+import { getStoredSession, sessionExpiresAt, signOut } from "@/lib/utils/session";
 
 /** Error carrying the backend's status and message. */
 export class ApiError extends Error {
@@ -20,7 +20,12 @@ export async function apiRequest<T = unknown>(
   body?: unknown,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  const token = getStoredSession()?.accessToken ?? "";
+  const session = getStoredSession();
+  const token = session?.accessToken ?? "";
+  if (session && sessionExpiresAt(session) <= Date.now()) {
+    signOut();
+    throw new ApiError(401, "Session expired");
+  }
   const headers: Record<string, string> = { ...extraHeaders };
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload: BodyInit | undefined;
@@ -44,6 +49,9 @@ export async function apiRequest<T = unknown>(
     let msg = `HTTP ${res.status}`;
     if (data && typeof data === "object" && "error" in data) msg = String((data as { error: unknown }).error);
     else if (typeof data === "string" && data) msg = data;
+    if (token && res.status === 401 && msg === "invalid or expired token" && getStoredSession()?.accessToken === token) {
+      signOut();
+    }
     throw new ApiError(res.status, msg);
   }
   return data as T;

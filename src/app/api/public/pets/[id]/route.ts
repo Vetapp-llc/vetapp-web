@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { forwardedFor, shareQuery } from "@/lib/api/public";
+import { forwardedFor, petIdPattern, shareQuery } from "@/lib/api/public";
 
 const GO_API = process.env.NEXT_PUBLIC_API_URL!;
 
@@ -8,17 +8,20 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
+  if (!petIdPattern.test(id)) {
+    return NextResponse.json({ message: "Pet not found" }, { status: 404 });
+  }
 
   try {
-    const res = await fetch(`${GO_API}/api/public/pets/${id}${shareQuery(request)}`, {
+    const res = await fetch(`${GO_API}/api/public/pets/${encodeURIComponent(id)}${shareQuery(request)}`, {
       cache: "no-store",
       headers: forwardedFor(request),
     });
 
     if (!res.ok) {
       return NextResponse.json(
-        { message: "Pet not found" },
-        { status: res.status },
+        { message: res.status === 404 ? "Pet not found" : "Pet profile unavailable" },
+        { status: res.status, headers: { "Cache-Control": "private, no-store" } },
       );
     }
 

@@ -3,14 +3,13 @@
 import { useActionState } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { Link, useRouter } from "@/i18n/navigation";
-import { useEffect } from "react";
+import { Link } from "@/i18n/navigation";
+import { navigatePortal, saveSession } from "@/lib/utils/session";
 
-type LoginState = { error: string; success: boolean };
+type LoginState = { error: string };
 
 export default function LoginPage() {
   const t = useTranslations("login");
-  const router = useRouter();
 
   async function loginAction(
     _prev: LoginState,
@@ -30,43 +29,30 @@ export default function LoginPage() {
 
       if (!res.ok) {
         return {
-          error: res.status === 401 ? t("errorInvalid") : t("errorGeneric"),
-          success: false,
+          error: res.status === 401 ? t("errorInvalid")
+            : res.status === 403 ? t("errorRole")
+            : res.status === 429 ? t("errorRateLimited")
+            : t("errorGeneric"),
         };
       }
 
-      localStorage.setItem("access_token", data.access_token);
-      if (data.refreshToken) {
-        localStorage.setItem("refresh_token", data.refreshToken);
-      }
+      saveSession({
+        accessToken: data.access_token,
+        refreshToken: data.refreshToken,
+        user: data.user,
+        clinic: data.clinic,
+      });
+      navigatePortal("/dashboard");
 
-      // Store full session for clinic data browsing
-      localStorage.setItem(
-        "vetapp-session",
-        JSON.stringify({
-          accessToken: data.access_token,
-          refreshToken: data.refreshToken,
-          user: data.user,
-          clinic: data.clinic ?? null,
-        }),
-      );
-
-      return { error: "", success: true };
+      return { error: "" };
     } catch {
-      return { error: t("errorGeneric"), success: false };
+      return { error: t("errorGeneric") };
     }
   }
 
   const [state, action, pending] = useActionState(loginAction, {
     error: "",
-    success: false,
   });
-
-  useEffect(() => {
-    if (state.success) {
-      router.push("/dashboard");
-    }
-  }, [state.success, router]);
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd] px-4">

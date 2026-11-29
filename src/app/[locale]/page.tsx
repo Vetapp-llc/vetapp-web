@@ -1,12 +1,14 @@
 import Image from "next/image";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { LocaleToggle } from "@/components/locale-toggle";
 
-const APP_STORE_URL = "https://apps.apple.com/no/app/vetapp/id6444080057";
+const APP_STORE_URL = "https://apps.apple.com/app/vetapp/id6444080057";
 
 export default function LandingPage() {
   const t = useTranslations("landing");
+  const locale = useLocale();
+  const suffix = locale === "en" ? "" : `-${locale}`;
 
   return (
     <div className="min-h-screen antialiased overflow-x-hidden">
@@ -243,18 +245,18 @@ export default function LandingPage() {
 
       {/* ─── FOOTER ─── */}
       <footer className="bg-[#0a2a4a] py-4 px-6">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-white/30">
             &copy; {new Date().getFullYear()} VetApp
           </p>
-          <a
-            href={APP_STORE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-white/30 hover:text-white/60 transition-colors"
-          >
-            {t("downloadIos")} ↗
-          </a>
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/70">
+            <Link href="/pin" className="hover:text-white">{t("petPin")}</Link>
+            <a href={`/support${suffix}.html`} className="hover:text-white">{t("support")}</a>
+            <a href={`/privacy-policy${suffix}.html`} className="hover:text-white">{t("privacy")}</a>
+            <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white">
+              {t("downloadIos")} ↗
+            </a>
+          </div>
         </div>
       </footer>
     </div>

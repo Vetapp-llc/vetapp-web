@@ -828,8 +828,7 @@ function BackButton({ onClick }: { onClick: () => void }) {
    ═══════════════════════════════════════════════════════ */
 export default function DashboardPage() {
   const { view, setView } = useDashboardView();
-  const [hasToken, setHasToken] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const isAdmin = getClinicInfo()?.groupId === "4";
 
   // Add modal
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -843,11 +842,6 @@ export default function DashboardPage() {
   // Owner detail modal
   const [ownerModalId, setOwnerModalId] = useState<string | null>(null);
   const [ownerModalOpen, setOwnerModalOpen] = useState(false);
-
-  useEffect(() => {
-    setHasToken(!!getStoredSession()?.accessToken);
-    setIsAdmin(getClinicInfo()?.groupId === "4");
-  }, []);
 
   const openPetModal = (id: string, ownerProof?: string) => {
     setPetOwnerProof(ownerProof);
@@ -870,33 +864,10 @@ export default function DashboardPage() {
   };
 
   // Admin users see the admin dashboard
-  if (hasToken && isAdmin) {
+  if (isAdmin) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
         <AdminDashboard />
-      </div>
-    );
-  }
-
-  // If no token, only show search
-  if (!hasToken) {
-    return (
-      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
-        <SearchTab onViewOwner={openOwnerModal} onAdd={openAddModal} />
-        <AddOwnerPetModal open={addModalOpen} onClose={() => setAddModalOpen(false)} onCreated={openPetModal} prefillId={addPrefillId} />
-        <OwnerDetailModal
-          open={ownerModalOpen}
-          personalId={ownerModalId}
-          onClose={() => setOwnerModalOpen(false)}
-          onViewPet={openPetModal}
-        />
-        <PetDetailModal
-          open={petModalOpen}
-          petId={petModalId}
-          ownerProof={petOwnerProof}
-          onClose={() => setPetModalOpen(false)}
-          onViewOwner={openOwnerModal}
-        />
       </div>
     );
   }

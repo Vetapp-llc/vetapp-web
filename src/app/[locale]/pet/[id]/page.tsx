@@ -1,4 +1,7 @@
 import { getTranslations } from "next-intl/server";
+import { cache } from "react";
+import { Link } from "@/i18n/navigation";
+import { petIdPattern } from "@/lib/api/public";
 import { localizeSpeciesValue, localizeSex } from "@/lib/utils/localize";
 import ProcedureCards from "./procedure-cards";
 
@@ -29,18 +32,23 @@ type PublicPetResponse = {
 
 // The API decides whether the link is valid (it may temporarily accept
 // links without a token from older app builds), so always ask it.
-async function fetchPetProfile(id: string, s: string): Promise<PublicPetResponse | null> {
+type ProfileResult = { status: "ok"; data: PublicPetResponse } | { status: "invalid" | "unavailable" };
+
+const fetchPetProfile = cache(async (id: string, s: string): Promise<ProfileResult> => {
+  if (!petIdPattern.test(id)) return { status: "invalid" };
   const query = s ? `?s=${encodeURIComponent(s)}` : "";
   try {
     const res = await fetch(`${GO_API}/api/public/pets/${encodeURIComponent(id)}${query}`, {
       cache: "no-store",
     });
-    if (!res.ok) return null;
-    return res.json();
+    if (!res.ok) {
+      return { status: [400, 401, 403, 404, 410].includes(res.status) ? "invalid" : "unavailable" };
+    }
+    return { status: "ok", data: await res.json() };
   } catch {
-    return null;
+    return { status: "unavailable" };
   }
-}
+});
 
 type ShareSearch = Promise<{ s?: string | string[] }>;
 
@@ -50,24 +58,12 @@ function shareToken(sp: { s?: string | string[] }): string {
 
 export async function generateMetadata({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string; locale: string }>;
-  searchParams: ShareSearch;
 }) {
-  const { id, locale } = await params;
-  const data = await fetchPetProfile(id, shareToken(await searchParams));
-  if (!data) {
-    return { title: "VetApp" };
-  }
-  const species = localizeSpeciesValue(data.pet.species, locale);
-  return {
-    title: `${data.pet.name} — ${species} | VetApp`,
-    description:
-      locale === "ka"
-        ? `${data.pet.name} - სამედიცინო პასპორტი`
-        : `${data.pet.name} - Medical Passport`,
-  };
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "petProfile" });
+  return { title: `${t("title")} | VetApp`, robots: { index: false, follow: false } };
 }
 
 export default async function PetProfilePage({
@@ -80,21 +76,27 @@ export default async function PetProfilePage({
   const { id, locale } = await params;
   const s = shareToken(await searchParams);
   const t = await getTranslations("petProfile");
-  const data = await fetchPetProfile(id, s);
+  const profile = await fetchPetProfile(id, s);
 
-  if (!data) {
-    // Missing, wrong or expired share token (or no such pet).
+  if (profile.status !== "ok") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd] px-6">
         <div className="max-w-sm rounded-2xl bg-white p-8 text-center shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
           <p className="text-xl font-bold text-primary">VetApp</p>
-          <p className="mt-4 text-sm text-foreground-muted">{t("linkInvalid")}</p>
+          <p className="mt-4 text-sm text-foreground-muted">
+            {t(profile.status === "invalid" ? "linkInvalid" : "profileUnavailable")}
+          </p>
+          {profile.status === "invalid" && (
+            <Link href="/pin" className="mt-4 inline-block text-sm font-semibold text-primary">
+              {t("pinLookup")}
+            </Link>
+          )}
         </div>
       </div>
     );
   }
 
-  const { pet, categories } = data;
+  const { pet, categories } = profile.data;
   const species = localizeSpeciesValue(pet.species, locale);
   const sex = localizeSex(pet.sex, locale);
 
@@ -160,7 +162,6 @@ export default async function PetProfilePage({
               petId={id}
               shareToken={s}
               categories={categories}
-              locale={locale}
             />
           )}
         </section>

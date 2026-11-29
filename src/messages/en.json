@@ -16,7 +16,9 @@
     "submitting": "Signing in…",
     "errorInvalid": "Invalid email or password",
     "errorGeneric": "Something went wrong. Please try again.",
-    "backToHome": "Back to home"
+    "backToHome": "Back to home",
+    "errorRole": "Sign in with a clinic or administrator account.",
+    "errorRateLimited": "Too many sign-in attempts. Please try again later."
   },
   "landing": {
     "badge": "Veterinary Clinic Platform",
@@ -24,7 +26,7 @@
     "heroTitle2": "veterinary",
     "heroTitle3": "practice",
     "heroDesc": "A complete platform for clinics — manage patients, schedule visits, and track vaccinations. Plus a dedicated app for your clients.",
-    "getStarted": "Get Started Free",
+    "getStarted": "Clinic sign-in",
     "logIn": "Log in",
     "iosApp": "iOS App",
     "patientRecords": "Patient Records",
@@ -47,7 +49,10 @@
     "ctaTitle1": "Modernize your",
     "ctaTitle2": "practice.",
     "ctaDesc": "Join veterinary clinics using VetApp to deliver better care and keep clients connected.",
-    "downloadIos": "Download iOS App"
+    "downloadIos": "Download iOS App",
+    "petPin": "Pet passport by PIN",
+    "support": "Support",
+    "privacy": "Privacy policy"
   },
   "dashboard": {
     "logout": "Log out",
@@ -310,7 +315,36 @@
     "pinNotFound": "The PIN is wrong or has expired (PINs are valid for 1 hour).",
     "pinDescription": "Enter the 6-digit PIN code provided by the pet owner",
     "linkInvalid": "This link is invalid or has expired. Ask the pet owner to show the QR code again or give you a new PIN.",
-    "pinTooMany": "Too many attempts. Please wait a minute and try again."
+    "pinTooMany": "Too many attempts. Please wait a minute and try again.",
+    "pinUnavailable": "PIN search is temporarily unavailable. Please try again later.",
+    "profileUnavailable": "The medical passport is temporarily unavailable. Please try again later.",
+    "recordsLoading": "Loading records…",
+    "recordsUnavailable": "Could not load these records. Try again later.",
+    "diagnosis": "Diagnosis",
+    "nextProcedure": "Next procedure",
+    "procedureTypes": {
+      "1": "Vaccination",
+      "2": "Test (dog)",
+      "22": "Test (cat)",
+      "222": "Test (other)",
+      "11": "Ectoparasite prevention",
+      "12": "Deworming",
+      "101": "Dentistry",
+      "102": "Cardiology",
+      "103": "Oxygen therapy",
+      "104": "Traumatology",
+      "105": "Dermatology",
+      "106": "Surgery",
+      "107": "Other procedure",
+      "108": "Consultation",
+      "109": "Radiology",
+      "110": "Sterilization / neutering",
+      "115": "Microchip",
+      "116": "Laboratory",
+      "202": "Therapy",
+      "203": "Ophthalmology",
+      "999": "Allergies"
+    }
   },
   "admin": {
     "title": "Admin Panel",

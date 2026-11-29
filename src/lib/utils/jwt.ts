@@ -1,10 +1,11 @@
-/** Decode a JWT payload without verification (backend already verified it). */
-export function jwtDecode(token: string): Record<string, string> {
+/** Decode claims for display and expiry checks. The API verifies the signature. */
+export function jwtDecode(token: string): Record<string, unknown> {
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return {};
-    const payload = Buffer.from(parts[1], "base64url").toString("utf-8");
-    return JSON.parse(payload);
+    const bytes = Uint8Array.from(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    return payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   } catch {
     return {};
   }

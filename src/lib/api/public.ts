@@ -1,5 +1,9 @@
 import { NextRequest } from "next/server";
 
+export const petIdPattern = /^[0-9]{1,20}$/;
+export const pinPattern = /^[0-9]{6}$/;
+export const procedureTypePattern = /^[0-9]{1,10}$/;
+
 /**
  * Helpers for the public pet-page proxies. The Go API only serves a pet's
  * public page to a request carrying its share token (`s`, from the QR

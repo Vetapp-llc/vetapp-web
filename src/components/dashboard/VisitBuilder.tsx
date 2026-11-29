@@ -134,37 +134,34 @@ function buildProcBody(proc: ProcedureEntry, visit: VisitData): Record<string, u
   return body;
 }
 
-// v2: procedure entries changed shape; v1 drafts are not restorable.
-// The draft is kept through payment too, with each saved procedure's id,
-// so a reload after a partial save never saves (or bills) an item twice.
-const DRAFT_TTL = 24 * 60 * 60 * 1000;
-const draftKey = (petId: string) => `vetapp-visit-draft-v2-${petId}`;
+// Keep a draft while navigating in this portal document without persisting
+// owner details to the shared workstation. Expiry also releases the memory.
+const DRAFT_TTL = 30 * 60 * 1000;
+const drafts = new Map<string, { data: VisitData; expiry: ReturnType<typeof setTimeout> }>();
+const draftKey = (petId: string) => {
+  const session = getStoredSession();
+  return session ? JSON.stringify([session.user.id, session.clinic?.zip, petId]) : null;
+};
 
 function saveDraft(data: VisitData) {
-  try {
-    localStorage.setItem(draftKey(data.petId), JSON.stringify({ ...data, savedAt: Date.now() }));
-  } catch { /* storage full or disabled */ }
+  const key = draftKey(data.petId);
+  if (!key) return;
+  clearDraft(data.petId);
+  const expiry = setTimeout(() => drafts.delete(key), DRAFT_TTL);
+  drafts.set(key, { data, expiry });
 }
 
 function loadDraft(petId: string): VisitData | null {
-  try {
-    const raw = localStorage.getItem(draftKey(petId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (Date.now() - parsed.savedAt > DRAFT_TTL) {
-      localStorage.removeItem(draftKey(petId));
-      return null;
-    }
-    return parsed as VisitData;
-  } catch {
-    return null;
-  }
+  const key = draftKey(petId);
+  return key ? drafts.get(key)?.data ?? null : null;
 }
 
 function clearDraft(petId: string) {
-  try {
-    localStorage.removeItem(draftKey(petId));
-  } catch { /* ignore */ }
+  const key = draftKey(petId);
+  if (!key) return;
+  const draft = drafts.get(key);
+  if (draft) clearTimeout(draft.expiry);
+  drafts.delete(key);
 }
 
 /* ─── Main component ─── */

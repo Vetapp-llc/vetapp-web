@@ -20,7 +20,7 @@ interface EctoOpts {
 }
 
 function getToken(): string {
-  return getStoredSession()?.accessToken ?? "";
+  return String(getStoredSession()?.user.id ?? "");
 }
 
 const fetchJson = <T,>(path: string) => apiRequest<T>("GET", path);

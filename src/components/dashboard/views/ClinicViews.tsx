@@ -11,7 +11,7 @@ import {
 import { Pagination } from "../Pagination";
 import { Button, Card, ConfirmButton, Empty, Field, Modal, Notice, PageTitle, inputClass } from "@/components/ui/kit";
 import { BookAppointmentModal } from "../pet/PetExtras";
-import { getStoredSession } from "@/lib/utils/session";
+import { getStoredSession, signOut } from "@/lib/utils/session";
 
 const MONEY = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -576,8 +576,8 @@ export function AccountView() {
     setBusy(true);
     setMsg(null);
     if (await run(() => apiRequest("POST", "/auth/change-password", pw))) {
-      setMsg(t("passwordChanged"));
       setPw({ current_password: "", new_password: "" });
+      signOut();
     }
     setBusy(false);
   };

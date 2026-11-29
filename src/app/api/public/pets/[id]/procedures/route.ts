@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { forwardedFor, petIdPattern, procedureTypePattern, shareQuery } from "@/lib/api/public";
+import { PET_SHARE_COOKIE, petIdPattern, petShareHeaders, procedureTypePattern } from "@/lib/api/public";
 
 const GO_API = process.env.NEXT_PUBLIC_API_URL!;
 
@@ -15,12 +15,12 @@ export async function GET(
   if (tp !== null && !procedureTypePattern.test(tp)) {
     return NextResponse.json({ message: "Invalid procedure type" }, { status: 400 });
   }
-  const query = shareQuery(request, tp ? { tp } : {});
+  const query = tp ? `?tp=${encodeURIComponent(tp)}` : "";
 
   try {
     const res = await fetch(`${GO_API}/api/public/pets/${encodeURIComponent(id)}/procedures${query}`, {
       cache: "no-store",
-      headers: forwardedFor(request),
+      headers: petShareHeaders(id, request.cookies.get(PET_SHARE_COOKIE)?.value),
     });
 
     if (!res.ok) {
@@ -35,8 +35,8 @@ export async function GET(
       // Medical data behind a share token: never cache it on the CDN.
       headers: { "Cache-Control": "private, no-store" },
     });
-  } catch (error) {
-    console.error("Public pet procedures error:", error);
+  } catch {
+    console.error("Public pet procedures unavailable");
     return NextResponse.json({ message: "Server error" }, { status: 500 });
   }
 }

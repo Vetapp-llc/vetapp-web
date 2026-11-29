@@ -205,10 +205,6 @@ export interface EditablePet {
   chipDate?: string;
   cast?: string;
   castDate?: string | null;
-  ownerPersonalId: string;
-  ownerName: string;
-  ownerPhone: string;
-  ownerEmail: string;
 }
 
 export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onClose: () => void; onSaved: () => void }) {
@@ -217,13 +213,12 @@ export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onCl
   const [f, setF] = useState({
     name: pet.name, pet: trimmed(pet.species), variety: pet.breed, sex: trimmed(pet.sex), color: pet.color,
     date: pet.birth ?? "", chip: pet.chip, chipd: pet.chipDate ?? "", cast: pet.cast ?? "", castdate: pet.castDate ?? "",
-    uuid: pet.ownerPersonalId, first_name: pet.ownerName, phone: pet.ownerPhone, email: pet.ownerEmail,
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const isDate = (v: string) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
-  const valid = f.name.trim() && f.uuid.trim() && isDate(f.date) && isDate(f.chipd) && isDate(f.castdate);
+  const valid = f.name.trim() && isDate(f.date) && isDate(f.chipd) && isDate(f.castdate);
 
   const save = async () => {
     setBusy(true);
@@ -273,12 +268,6 @@ export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onCl
             </select>
           </Field>
           <Field label={t("neuteredDate")}><input type="date" className={inputClass} value={f.castdate} onChange={set("castdate")} /></Field>
-        </div>
-        <div className="grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2">
-          <Field label={t("ownerId")}><input className={inputClass} value={f.uuid} onChange={set("uuid")} /></Field>
-          <Field label={t("ownerName")}><input className={inputClass} value={f.first_name} onChange={set("first_name")} /></Field>
-          <Field label={t("phone")}><input className={inputClass} value={f.phone} onChange={set("phone")} /></Field>
-          <Field label={t("email")}><input className={inputClass} value={f.email} onChange={set("email")} /></Field>
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>{t("cancel")}</Button>

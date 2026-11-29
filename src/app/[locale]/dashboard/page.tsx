@@ -591,8 +591,7 @@ function AddOwnerPetModal({ open, onClose, onCreated, prefillId }: { open: boole
 
     try {
       const session = getStoredSession();
-      const token = session?.accessToken;
-      if (!token) throw new Error("Not authenticated");
+      if (!session) throw new Error("Not authenticated");
 
       const resolvedSpecies = species === "other" ? customSpecies.trim() : species;
 

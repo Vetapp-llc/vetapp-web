@@ -32,6 +32,53 @@ body {
   margin: 0;
 }
 
+.vetapp-print-document {
+  display: none;
+}
+
+@page vetapp-document {
+  size: A4 portrait;
+  margin: 14mm;
+}
+
+@media print {
+  body:has(> .vetapp-print-document) > :not(.vetapp-print-document),
+  body > .vetapp-print-document:has(~ .vetapp-print-document) {
+    display: none !important;
+  }
+
+  body > .vetapp-print-document {
+    display: block;
+    page: vetapp-document;
+    color: #111;
+    overflow-wrap: anywhere;
+  }
+
+  .vetapp-print-document :is(h2, h3, h4) {
+    break-after: avoid;
+  }
+
+  .vetapp-print-document :is(tr, .receipt-summary, .receipt-metadata, .certificate-details) {
+    break-inside: avoid;
+  }
+
+  .vetapp-print-document table {
+    border-collapse: collapse;
+  }
+
+  .vetapp-print-document :is(.receipt-content, .certificate-content) :is(h2, h3, h4, th, td, p) {
+    color: inherit;
+  }
+
+  .vetapp-print-document :is(.receipt-content, .certificate-content) :is(tr, thead, .receipt-summary) {
+    border-color: #999;
+  }
+
+  .vetapp-print-document .certificate-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @keyframes float-up {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-12px); }

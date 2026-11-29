@@ -14,6 +14,7 @@ import { getStoredSession } from "@/lib/utils/session";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { localizeProcedureType, speciesEmoji, speciesKey } from "@/lib/utils/localize";
 import { useBackClose } from "@/lib/hooks/useBackClose";
+import { PrintableDocument } from "@/components/ui/printable-document";
 import type { PriceResponse } from "@/lib/types/api";
 import { ProcedureFieldInputs, missingFields as missingFor, withDependents } from "./ProcedureFieldInputs";
 
@@ -784,75 +785,74 @@ interface ReceiptProps {
 }
 
 function Receipt({ data, t, onDone }: ReceiptProps) {
-  const handlePrint = () => window.print();
+  const tc = useTranslations("clinic");
+  const metadata = [
+    [t("date"), data.date],
+    [t("patient"), data.petName],
+    [t("ownerLabel"), data.ownerName],
+  ];
 
   return (
     <div className="px-6 py-4 space-y-4">
-      {/* Print-only styles */}
-      <style>{`
-        @media print {
-          body * { visibility: hidden; }
-          .receipt-content, .receipt-content * { visibility: visible; }
-          .receipt-content { position: absolute; left: 0; top: 0; width: 100%; padding: 2rem; }
-          .no-print { display: none !important; }
-        }
-      `}</style>
-
-      <div className="receipt-content">
-        <div className="text-center mb-6">
-          <h2 className="text-lg font-bold text-primary-dark">{data.clinicName}</h2>
-          <p className="text-xs text-foreground-muted/50">{t("receipt")}</p>
-        </div>
-
-        <div className="space-y-1 mb-4 text-sm">
-          <div className="flex justify-between">
-            <span className="text-foreground-muted/60">{t("date")}:</span>
-            <span className="font-medium">{data.date}</span>
+      <PrintableDocument>
+        <div className="receipt-content">
+          <div className="mb-5 text-center">
+            <h2 className="text-lg font-bold text-primary-dark">{t("receipt")}</h2>
+            {data.clinicName && <p className="mt-1 font-medium">{data.clinicName}</p>}
           </div>
-          <div className="flex justify-between">
-            <span className="text-foreground-muted/60">{t("patient")}:</span>
-            <span className="font-medium">{data.petName}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-foreground-muted/60">{t("ownerLabel")}:</span>
-            <span className="font-medium">{data.ownerName}</span>
-          </div>
-        </div>
 
-        <div className="border-t border-b border-gray-200 py-3 space-y-2">
-          {data.procedures.map((p, i) => (
-            <div key={i} className="flex justify-between text-sm">
-              <span>{p.name}</span>
-              <span className="font-medium">{p.price} ₾</span>
+          <dl className="receipt-metadata mb-4 space-y-1 text-sm">
+            {metadata.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-4">
+                <dt>{label}</dt>
+                <dd className="min-w-0 text-right font-medium [overflow-wrap:anywhere]">{value || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <table className="w-full border-collapse text-sm">
+            <thead className="border-y border-gray-200">
+              <tr>
+                <th scope="col" className="py-2 pr-3 text-left">{tc("procedures")}</th>
+                <th scope="col" className="py-2 text-right">{t("price")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.procedures.map((p, i) => (
+                <tr key={i} className="border-b border-gray-100">
+                  <td className="py-2 pr-3 [overflow-wrap:anywhere]">{p.name}</td>
+                  <td className="whitespace-nowrap py-2 text-right tabular-nums">{money(p.price)} ₾</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <dl className="receipt-summary space-y-1 pt-3 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt>{t("subtotal")}</dt>
+              <dd className="whitespace-nowrap tabular-nums">{money(data.subtotal)} ₾</dd>
             </div>
-          ))}
-        </div>
-
-        <div className="py-3 space-y-1">
-          <div className="flex justify-between text-sm">
-            <span className="text-foreground-muted/60">{t("subtotal")}:</span>
-            <span>{data.subtotal} ₾</span>
-          </div>
-          {data.discountPercent > 0 && (
-            <div className="flex justify-between text-sm text-green-600">
-              <span>{t("discount")} ({data.discountPercent}%):</span>
-              <span>-{data.discountAmount} ₾</span>
+            {data.discountPercent > 0 && (
+              <div className="flex justify-between gap-4">
+                <dt>{t("discount")} ({data.discountPercent}%)</dt>
+                <dd className="whitespace-nowrap tabular-nums">-{money(data.discountAmount)} ₾</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 text-base font-bold">
+              <dt>{t("total")}</dt>
+              <dd className="whitespace-nowrap tabular-nums">{money(data.total)} ₾</dd>
             </div>
-          )}
-          <div className="flex justify-between text-base font-bold border-t border-gray-100 pt-2">
-            <span>{t("total")}:</span>
-            <span>{data.total} ₾</span>
-          </div>
-          <div className="flex justify-between text-xs text-foreground-muted/50">
-            <span>{t("paymentMethod")}:</span>
-            <span>{data.method === "cash" ? t("cash") : t("card")}</span>
-          </div>
+            <div className="flex justify-between gap-4">
+              <dt>{t("paymentMethod")}</dt>
+              <dd>{data.method === "cash" ? t("cash") : t("card")}</dd>
+            </div>
+          </dl>
         </div>
-      </div>
+      </PrintableDocument>
 
-      <div className="flex gap-3 no-print">
+      <div className="flex gap-3">
         <button
-          onClick={handlePrint}
+          onClick={() => window.print()}
           className="flex-1 rounded-xl border-2 border-gray-200 px-6 py-3 text-sm font-bold text-foreground-muted hover:bg-gray-50 transition-colors cursor-pointer"
         >
           {t("print")}

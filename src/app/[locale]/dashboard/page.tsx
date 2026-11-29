@@ -332,7 +332,7 @@ function SearchTab({ onViewOwner, onAdd }: { onViewOwner: (personalId: string) =
             <p className="mt-1.5 text-sm text-foreground-muted/60">{t("notFoundDesc")}</p>
             <button
               // Only an ID-like search prefills the new owner's personal ID.
-              onClick={() => onAdd(/^[0-9A-Za-z]+$/.test(activeSearch) ? activeSearch : undefined)}
+              onClick={() => onAdd(/^\d{11}$/.test(activeSearch) ? activeSearch : undefined)}
               className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-[0_4px_16px_rgba(4,114,216,0.25)] transition-all hover:bg-primary/90 active:scale-[0.97] cursor-pointer"
             >
               <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" /></svg>
@@ -648,10 +648,16 @@ function AddOwnerPetModal({ open, onClose, onCreated, prefillId }: { open: boole
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 backdrop-blur-sm p-4 pt-[5vh]" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("addOwnerPet")}
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 backdrop-blur-sm p-4 pt-[5vh]"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
       <div className="relative w-full max-w-2xl rounded-2xl bg-[#f4f9ff] p-6 shadow-[0_24px_64px_rgba(0,0,0,0.15)]">
         {/* Close button */}
-        <button onClick={onClose} className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted/40 transition-colors hover:bg-gray-100 hover:text-primary-dark cursor-pointer">
+        <button type="button" onClick={onClose} aria-label={t("cancel")} className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted/40 transition-colors hover:bg-gray-100 hover:text-primary-dark cursor-pointer">
           <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
         </button>
 

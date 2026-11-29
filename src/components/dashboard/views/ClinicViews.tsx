@@ -566,7 +566,9 @@ export function AccountView() {
   const saveProfile = async () => {
     setBusy(true);
     setMsg(null);
-    if (await run(() => apiRequest("PUT", "/auth/me", f))) {
+    const phone = f.phone.trim();
+    const changes = { ...f, phone: phone === (me?.phone ?? "").trim() ? undefined : phone };
+    if (await run(() => apiRequest("PUT", "/auth/me", changes))) {
       setMsg(t("saved"));
       refetch();
     }

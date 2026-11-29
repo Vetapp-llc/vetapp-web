@@ -3,6 +3,7 @@ import { getPathname } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
 
 export const SESSION_KEY = "vetapp-session-change";
+export const DRAFT_STORAGE_PREFIX = "vetapp-encrypted-visit-";
 let currentSession: StoredSession | null = null;
 let logout: Promise<void> | undefined;
 
@@ -57,6 +58,14 @@ export function navigatePortal(href: "/login" | "/dashboard"): void {
 }
 
 export function signOut(): void {
+  try {
+    for (let index = sessionStorage.length - 1; index >= 0; index--) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith(DRAFT_STORAGE_PREFIX)) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Storage may be disabled on a shared workstation.
+  }
   currentSession = null;
   window.dispatchEvent(new Event(SESSION_KEY));
   logout ??= fetch("/api/auth/logout", { method: "POST" }).catch(() => null).then(() => {

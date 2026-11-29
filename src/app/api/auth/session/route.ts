@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { PORTAL_COOKIE, portalJSON, portalSession, setPortalCookie } from "@/lib/utils/portal-cookie";
 
@@ -11,7 +12,10 @@ export async function GET(request: NextRequest) {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
     });
-    if (result.ok) return portalJSON(session);
+    if (result.ok) {
+      const draftKey = createHash("sha256").update("vetapp/visit-draft/v1\0").update(token).digest("base64");
+      return portalJSON({ ...session, draftKey });
+    }
     if (result.status === 401 || result.status === 403) {
       const response = portalJSON(null, 401);
       setPortalCookie(response, "", 0);

@@ -10,7 +10,7 @@ import {
   type FormField,
   type ProcedureForm,
 } from "@/lib/hooks/useProcedureData";
-import { getStoredSession } from "@/lib/utils/session";
+import { DRAFT_STORAGE_PREFIX, getStoredSession } from "@/lib/utils/session";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { localizeProcedureType, speciesEmoji, speciesKey } from "@/lib/utils/localize";
 import { useBackClose } from "@/lib/hooks/useBackClose";
@@ -135,34 +135,88 @@ function buildProcBody(proc: ProcedureEntry, visit: VisitData): Record<string, u
   return body;
 }
 
-// Keep a draft while navigating in this portal document without persisting
-// owner details to the shared workstation. Expiry also releases the memory.
+// Keep plaintext in memory and let the current tab recover a draft after
+// reload. The authenticated portal session supplies the encryption key.
 const DRAFT_TTL = 30 * 60 * 1000;
 const drafts = new Map<string, { data: VisitData; expiry: ReturnType<typeof setTimeout> }>();
-const draftKey = (petId: string) => {
+const draftScope = (petId: string) => {
   const session = getStoredSession();
   return session ? JSON.stringify([session.user.id, session.clinic?.zip, petId]) : null;
 };
 
-function saveDraft(data: VisitData) {
-  const key = draftKey(data.petId);
-  if (!key) return;
-  clearDraft(data.petId);
-  const expiry = setTimeout(() => drafts.delete(key), DRAFT_TTL);
-  drafts.set(key, { data, expiry });
+function importDraftKey(encoded: string) {
+  return crypto.subtle.importKey(
+    "raw", Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0)),
+    "AES-GCM", false, ["encrypt", "decrypt"],
+  );
 }
 
-function loadDraft(petId: string): VisitData | null {
-  const key = draftKey(petId);
-  return key ? drafts.get(key)?.data ?? null : null;
+async function saveDraft(data: VisitData) {
+  const scope = draftScope(data.petId);
+  const session = getStoredSession();
+  if (!scope) return;
+  const previous = drafts.get(scope);
+  if (previous) clearTimeout(previous.expiry);
+  const expiry = setTimeout(() => drafts.delete(scope), DRAFT_TTL);
+  const next = { data, expiry };
+  drafts.set(scope, next);
+  if (!session?.draftKey) return;
+
+  try {
+    const key = await importDraftKey(session.draftKey);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const encoder = new TextEncoder();
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: encoder.encode(scope) },
+      key, encoder.encode(JSON.stringify({ data, expiresAt: Date.now() + DRAFT_TTL })),
+    );
+    if (getStoredSession() !== session || drafts.get(scope) !== next) return;
+    const encoded = btoa(Array.from(new Uint8Array(ciphertext), (byte) => String.fromCharCode(byte)).join(""));
+    sessionStorage.setItem(DRAFT_STORAGE_PREFIX + data.petId, JSON.stringify({ iv: Array.from(iv), encoded }));
+  } catch {
+    // The in-memory draft is still available.
+  }
+}
+
+async function loadDraft(petId: string): Promise<VisitData | null> {
+  const scope = draftScope(petId);
+  const session = getStoredSession();
+  if (!scope) return null;
+  const current = drafts.get(scope);
+  if (current) return current.data;
+  if (!session?.draftKey) return null;
+
+  try {
+    const raw = sessionStorage.getItem(DRAFT_STORAGE_PREFIX + petId);
+    if (!raw) return null;
+    const { iv, encoded } = JSON.parse(raw);
+    const plaintext = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: Uint8Array.from(iv), additionalData: new TextEncoder().encode(scope) },
+      await importDraftKey(session.draftKey),
+      Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0)),
+    );
+    if (getStoredSession() !== session) return null;
+    const draft = JSON.parse(new TextDecoder().decode(plaintext));
+    if (draft.expiresAt > Date.now() && draft.data.petId === petId && Array.isArray(draft.data.procedures)) {
+      return draft.data;
+    }
+  } catch {
+    // Another session or invalid clipboard/storage data cannot restore it.
+  }
+  return null;
 }
 
 function clearDraft(petId: string) {
-  const key = draftKey(petId);
-  if (!key) return;
-  const draft = drafts.get(key);
+  const scope = draftScope(petId);
+  if (!scope) return;
+  const draft = drafts.get(scope);
   if (draft) clearTimeout(draft.expiry);
-  drafts.delete(key);
+  drafts.delete(scope);
+  try {
+    sessionStorage.removeItem(DRAFT_STORAGE_PREFIX + petId);
+  } catch {
+    // Storage may be disabled on a shared workstation.
+  }
 }
 
 /* ─── Main component ─── */
@@ -223,8 +277,11 @@ export function VisitBuilder({
   const anySaved = visitData.procedures.some((p) => p.serverId);
 
   useEffect(() => {
-    const draft = loadDraft(petId);
-    if (draft && draft.procedures.length > 0) setDraftAvailable(true);
+    let active = true;
+    void loadDraft(petId).then((draft) => {
+      if (active && draft && draft.procedures.length > 0) setDraftAvailable(true);
+    });
+    return () => { active = false; };
   }, [petId]);
 
   // Back-fill prices once the price list arrives.
@@ -268,8 +325,8 @@ export function VisitBuilder({
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  const restoreDraft = useCallback(() => {
-    const draft = loadDraft(petId);
+  const restoreDraft = useCallback(async () => {
+    const draft = await loadDraft(petId);
     if (draft) {
       setVisitData({ ...draft, visitKey: draft.visitKey || genId() });
       // Items already saved can only be paid for now, not edited.
@@ -369,6 +426,7 @@ export function VisitBuilder({
     if (submitting) return;
     setSubmitting(true);
     setPaymentError(null);
+    await saveDraft(visitData);
 
     const ids: number[] = [];
     let failed = 0;

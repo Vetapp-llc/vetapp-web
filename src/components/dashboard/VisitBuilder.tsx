@@ -10,10 +10,11 @@ import {
   type FormField,
   type ProcedureForm,
 } from "@/lib/hooks/useProcedureData";
-import { getStoredSession } from "@/lib/utils/session";
+import { DRAFT_STORAGE_PREFIX, getStoredSession } from "@/lib/utils/session";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { localizeProcedureType, speciesEmoji, speciesKey } from "@/lib/utils/localize";
 import { useBackClose } from "@/lib/hooks/useBackClose";
+import { PrintableDocument } from "@/components/ui/printable-document";
 import type { PriceResponse } from "@/lib/types/api";
 import { ProcedureFieldInputs, missingFields as missingFor, withDependents } from "./ProcedureFieldInputs";
 
@@ -134,37 +135,88 @@ function buildProcBody(proc: ProcedureEntry, visit: VisitData): Record<string, u
   return body;
 }
 
-// v2: procedure entries changed shape; v1 drafts are not restorable.
-// The draft is kept through payment too, with each saved procedure's id,
-// so a reload after a partial save never saves (or bills) an item twice.
-const DRAFT_TTL = 24 * 60 * 60 * 1000;
-const draftKey = (petId: string) => `vetapp-visit-draft-v2-${petId}`;
+// Keep plaintext in memory and let the current tab recover a draft after
+// reload. The authenticated portal session supplies the encryption key.
+const DRAFT_TTL = 30 * 60 * 1000;
+const drafts = new Map<string, { data: VisitData; expiry: ReturnType<typeof setTimeout> }>();
+const draftScope = (petId: string) => {
+  const session = getStoredSession();
+  return session ? JSON.stringify([session.user.id, session.clinic?.zip, petId]) : null;
+};
 
-function saveDraft(data: VisitData) {
-  try {
-    localStorage.setItem(draftKey(data.petId), JSON.stringify({ ...data, savedAt: Date.now() }));
-  } catch { /* storage full or disabled */ }
+function importDraftKey(encoded: string) {
+  return crypto.subtle.importKey(
+    "raw", Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0)),
+    "AES-GCM", false, ["encrypt", "decrypt"],
+  );
 }
 
-function loadDraft(petId: string): VisitData | null {
+async function saveDraft(data: VisitData) {
+  const scope = draftScope(data.petId);
+  const session = getStoredSession();
+  if (!scope) return;
+  const previous = drafts.get(scope);
+  if (previous) clearTimeout(previous.expiry);
+  const expiry = setTimeout(() => drafts.delete(scope), DRAFT_TTL);
+  const next = { data, expiry };
+  drafts.set(scope, next);
+  if (!session?.draftKey) return;
+
   try {
-    const raw = localStorage.getItem(draftKey(petId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (Date.now() - parsed.savedAt > DRAFT_TTL) {
-      localStorage.removeItem(draftKey(petId));
-      return null;
-    }
-    return parsed as VisitData;
+    const key = await importDraftKey(session.draftKey);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const encoder = new TextEncoder();
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: encoder.encode(scope) },
+      key, encoder.encode(JSON.stringify({ data, expiresAt: Date.now() + DRAFT_TTL })),
+    );
+    if (getStoredSession() !== session || drafts.get(scope) !== next) return;
+    const encoded = btoa(Array.from(new Uint8Array(ciphertext), (byte) => String.fromCharCode(byte)).join(""));
+    sessionStorage.setItem(DRAFT_STORAGE_PREFIX + data.petId, JSON.stringify({ iv: Array.from(iv), encoded }));
   } catch {
-    return null;
+    // The in-memory draft is still available.
   }
 }
 
-function clearDraft(petId: string) {
+async function loadDraft(petId: string): Promise<VisitData | null> {
+  const scope = draftScope(petId);
+  const session = getStoredSession();
+  if (!scope) return null;
+  const current = drafts.get(scope);
+  if (current) return current.data;
+  if (!session?.draftKey) return null;
+
   try {
-    localStorage.removeItem(draftKey(petId));
-  } catch { /* ignore */ }
+    const raw = sessionStorage.getItem(DRAFT_STORAGE_PREFIX + petId);
+    if (!raw) return null;
+    const { iv, encoded } = JSON.parse(raw);
+    const plaintext = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: Uint8Array.from(iv), additionalData: new TextEncoder().encode(scope) },
+      await importDraftKey(session.draftKey),
+      Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0)),
+    );
+    if (getStoredSession() !== session) return null;
+    const draft = JSON.parse(new TextDecoder().decode(plaintext));
+    if (draft.expiresAt > Date.now() && draft.data.petId === petId && Array.isArray(draft.data.procedures)) {
+      return draft.data;
+    }
+  } catch {
+    // Another session or invalid clipboard/storage data cannot restore it.
+  }
+  return null;
+}
+
+function clearDraft(petId: string) {
+  const scope = draftScope(petId);
+  if (!scope) return;
+  const draft = drafts.get(scope);
+  if (draft) clearTimeout(draft.expiry);
+  drafts.delete(scope);
+  try {
+    sessionStorage.removeItem(DRAFT_STORAGE_PREFIX + petId);
+  } catch {
+    // Storage may be disabled on a shared workstation.
+  }
 }
 
 /* ─── Main component ─── */
@@ -225,8 +277,11 @@ export function VisitBuilder({
   const anySaved = visitData.procedures.some((p) => p.serverId);
 
   useEffect(() => {
-    const draft = loadDraft(petId);
-    if (draft && draft.procedures.length > 0) setDraftAvailable(true);
+    let active = true;
+    void loadDraft(petId).then((draft) => {
+      if (active && draft && draft.procedures.length > 0) setDraftAvailable(true);
+    });
+    return () => { active = false; };
   }, [petId]);
 
   // Back-fill prices once the price list arrives.
@@ -270,8 +325,8 @@ export function VisitBuilder({
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  const restoreDraft = useCallback(() => {
-    const draft = loadDraft(petId);
+  const restoreDraft = useCallback(async () => {
+    const draft = await loadDraft(petId);
     if (draft) {
       setVisitData({ ...draft, visitKey: draft.visitKey || genId() });
       // Items already saved can only be paid for now, not edited.
@@ -371,6 +426,7 @@ export function VisitBuilder({
     if (submitting) return;
     setSubmitting(true);
     setPaymentError(null);
+    await saveDraft(visitData);
 
     const ids: number[] = [];
     let failed = 0;
@@ -787,75 +843,74 @@ interface ReceiptProps {
 }
 
 function Receipt({ data, t, onDone }: ReceiptProps) {
-  const handlePrint = () => window.print();
+  const tc = useTranslations("clinic");
+  const metadata = [
+    [t("date"), data.date],
+    [t("patient"), data.petName],
+    [t("ownerLabel"), data.ownerName],
+  ];
 
   return (
     <div className="px-6 py-4 space-y-4">
-      {/* Print-only styles */}
-      <style>{`
-        @media print {
-          body * { visibility: hidden; }
-          .receipt-content, .receipt-content * { visibility: visible; }
-          .receipt-content { position: absolute; left: 0; top: 0; width: 100%; padding: 2rem; }
-          .no-print { display: none !important; }
-        }
-      `}</style>
-
-      <div className="receipt-content">
-        <div className="text-center mb-6">
-          <h2 className="text-lg font-bold text-primary-dark">{data.clinicName}</h2>
-          <p className="text-xs text-foreground-muted/50">{t("receipt")}</p>
-        </div>
-
-        <div className="space-y-1 mb-4 text-sm">
-          <div className="flex justify-between">
-            <span className="text-foreground-muted/60">{t("date")}:</span>
-            <span className="font-medium">{data.date}</span>
+      <PrintableDocument>
+        <div className="receipt-content">
+          <div className="mb-5 text-center">
+            <h2 className="text-lg font-bold text-primary-dark">{t("receipt")}</h2>
+            {data.clinicName && <p className="mt-1 font-medium">{data.clinicName}</p>}
           </div>
-          <div className="flex justify-between">
-            <span className="text-foreground-muted/60">{t("patient")}:</span>
-            <span className="font-medium">{data.petName}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-foreground-muted/60">{t("ownerLabel")}:</span>
-            <span className="font-medium">{data.ownerName}</span>
-          </div>
-        </div>
 
-        <div className="border-t border-b border-gray-200 py-3 space-y-2">
-          {data.procedures.map((p, i) => (
-            <div key={i} className="flex justify-between text-sm">
-              <span>{p.name}</span>
-              <span className="font-medium">{p.price} ₾</span>
+          <dl className="receipt-metadata mb-4 space-y-1 text-sm">
+            {metadata.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-4">
+                <dt>{label}</dt>
+                <dd className="min-w-0 text-right font-medium [overflow-wrap:anywhere]">{value || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <table className="w-full border-collapse text-sm">
+            <thead className="border-y border-gray-200">
+              <tr>
+                <th scope="col" className="py-2 pr-3 text-left">{tc("procedures")}</th>
+                <th scope="col" className="py-2 text-right">{t("price")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.procedures.map((p, i) => (
+                <tr key={i} className="border-b border-gray-100">
+                  <td className="py-2 pr-3 [overflow-wrap:anywhere]">{p.name}</td>
+                  <td className="whitespace-nowrap py-2 text-right tabular-nums">{money(p.price)} ₾</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <dl className="receipt-summary space-y-1 pt-3 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt>{t("subtotal")}</dt>
+              <dd className="whitespace-nowrap tabular-nums">{money(data.subtotal)} ₾</dd>
             </div>
-          ))}
-        </div>
-
-        <div className="py-3 space-y-1">
-          <div className="flex justify-between text-sm">
-            <span className="text-foreground-muted/60">{t("subtotal")}:</span>
-            <span>{data.subtotal} ₾</span>
-          </div>
-          {data.discountPercent > 0 && (
-            <div className="flex justify-between text-sm text-green-600">
-              <span>{t("discount")} ({data.discountPercent}%):</span>
-              <span>-{data.discountAmount} ₾</span>
+            {data.discountPercent > 0 && (
+              <div className="flex justify-between gap-4">
+                <dt>{t("discount")} ({data.discountPercent}%)</dt>
+                <dd className="whitespace-nowrap tabular-nums">-{money(data.discountAmount)} ₾</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 text-base font-bold">
+              <dt>{t("total")}</dt>
+              <dd className="whitespace-nowrap tabular-nums">{money(data.total)} ₾</dd>
             </div>
-          )}
-          <div className="flex justify-between text-base font-bold border-t border-gray-100 pt-2">
-            <span>{t("total")}:</span>
-            <span>{data.total} ₾</span>
-          </div>
-          <div className="flex justify-between text-xs text-foreground-muted/50">
-            <span>{t("paymentMethod")}:</span>
-            <span>{data.method === "cash" ? t("cash") : t("card")}</span>
-          </div>
+            <div className="flex justify-between gap-4">
+              <dt>{t("paymentMethod")}</dt>
+              <dd>{data.method === "cash" ? t("cash") : t("card")}</dd>
+            </div>
+          </dl>
         </div>
-      </div>
+      </PrintableDocument>
 
-      <div className="flex gap-3 no-print">
+      <div className="flex gap-3">
         <button
-          onClick={handlePrint}
+          onClick={() => window.print()}
           className="flex-1 rounded-xl border-2 border-gray-200 px-6 py-3 text-sm font-bold text-foreground-muted hover:bg-gray-50 transition-colors cursor-pointer"
         >
           {t("print")}

@@ -9,7 +9,7 @@ export class ApiError extends Error {
 
 /**
  * Calls the Go API through the same-origin proxy (/api/v1/...), with the
- * session token in the Authorization header.
+ * portal session in an HttpOnly cookie.
  *
  *   apiRequest<Sale[]>("GET", "/shop?date_from=2026-09-01")
  *   apiRequest("POST", "/shop", { name, price })
@@ -21,13 +21,11 @@ export async function apiRequest<T = unknown>(
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
   const session = getStoredSession();
-  const token = session?.accessToken ?? "";
   if (session && sessionExpiresAt(session) <= Date.now()) {
     signOut();
     throw new ApiError(401, "Session expired");
   }
   const headers: Record<string, string> = { ...extraHeaders };
-  if (token) headers.Authorization = `Bearer ${token}`;
   let payload: BodyInit | undefined;
   if (body instanceof FormData) {
     payload = body; // browser sets the multipart boundary
@@ -49,7 +47,7 @@ export async function apiRequest<T = unknown>(
     let msg = `HTTP ${res.status}`;
     if (data && typeof data === "object" && "error" in data) msg = String((data as { error: unknown }).error);
     else if (typeof data === "string" && data) msg = data;
-    if (token && res.status === 401 && msg === "invalid or expired token" && getStoredSession()?.accessToken === token) {
+    if (session && res.status === 401 && msg === "invalid or expired token" && getStoredSession() === session) {
       signOut();
     }
     throw new ApiError(res.status, msg);

@@ -22,21 +22,19 @@ type ProcedureItem = {
 
 export default function ProcedureCards({
   petId,
-  shareToken,
   categories,
 }: {
   petId: string;
-  shareToken: string;
   categories: ProcedureCategoryCount[];
 }) {
   const t = useTranslations("petProfile");
   const [expandedTp, setExpandedTp] = useState<number | null>(null);
   const { data: procedures = [], isPending, isError } = useQuery({
-    queryKey: ["public-pet-procedures", petId, shareToken, expandedTp],
+    queryKey: ["public-pet-procedures", petId, expandedTp],
     enabled: expandedTp !== null,
     retry: false,
     queryFn: async ({ signal }) => {
-      const query = new URLSearchParams({ tp: String(expandedTp), s: shareToken });
+      const query = new URLSearchParams({ tp: String(expandedTp) });
       const response = await fetch(
         `/api/public/pets/${encodeURIComponent(petId)}/procedures?${query}`,
         { signal, cache: "no-store" },

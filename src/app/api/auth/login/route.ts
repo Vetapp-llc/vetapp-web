@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { jwtDecode } from "@/lib/utils/jwt";
-import { isPortalRole } from "@/lib/utils/session";
+import { isSameOrigin, portalJSON, portalSession, setPortalCookie } from "@/lib/utils/portal-cookie";
 
 const GO_API = process.env.NEXT_PUBLIC_API_URL!;
 
 export async function POST(request: NextRequest) {
+  if (!isSameOrigin(request)) return portalJSON({ error: "forbidden origin" }, 403);
   const body = await request.json().catch(() => null);
   const email = typeof body?.email === "string" ? body.email.trim() : "";
+  const mfaCode = typeof body?.mfa_code === "string" ? body.mfa_code : "";
   const password = typeof body?.password === "string" ? body.password : "";
 
   if (!email || !password) {
@@ -20,10 +21,12 @@ export async function POST(request: NextRequest) {
     const res = await fetch(`${GO_API}/api/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, mfa_code: mfaCode }),
     });
 
     if (!res.ok) {
+      const error = res.status === 401 ? await res.json().catch(() => null) : null;
+      if (error?.code === "mfa_required") return portalJSON({ code: "mfa_required" }, 401);
       const status = [401, 403, 429].includes(res.status) ? res.status : 502;
       const headers = new Headers({ "Cache-Control": "no-store" });
       const retryAfter = res.headers.get("retry-after");
@@ -36,34 +39,14 @@ export async function POST(request: NextRequest) {
 
     const data = await res.json();
 
-    // Decode JWT to extract user profile (zip, company_name, etc.)
-    const payload = jwtDecode(data.access_token);
-    const groupId = String(payload.group_id ?? "");
-    if (!isPortalRole(groupId)) {
-      return NextResponse.json({ message: "Clinic or administrator account required" }, { status: 403 });
-    }
-
-    return NextResponse.json({
-      access_token: data.access_token,
-      refreshToken: data.refreshToken,
-      user: {
-        id: payload.sub,
-        email: payload.email,
-        name: [payload.first_name, payload.last_name]
-          .filter(Boolean)
-          .join(" "),
-      },
-      clinic: {
-        zip: payload.zip ?? "",
-        companyName: payload.company_name ?? "",
-        groupId,
-      },
-    }, { headers: { "Cache-Control": "no-store" } });
-  } catch (error) {
-    console.error("Login error:", error);
-    return NextResponse.json(
-      { message: "Server error" },
-      { status: 500 },
-    );
+    const token = typeof data.access_token === "string" ? data.access_token : "";
+    const session = portalSession(token);
+    if (!session) return portalJSON({ message: "Clinic or administrator account required" }, 403);
+    const response = portalJSON({ ok: true });
+    setPortalCookie(response, token, session.expiresAt);
+    return response;
+  } catch {
+    console.error("Portal sign-in unavailable");
+    return portalJSON({ message: "Server error" }, 502);
   }
 }

@@ -75,9 +75,9 @@ export interface ClinicInfo {
 }
 
 export interface StoredSession {
-  accessToken: string;
-  refreshToken: string;
-  user: AuthUser;
+  expiresAt: number;
+  draftKey?: string;
+  user: Pick<AuthUser, "id">;
   clinic?: ClinicInfo;
 }
 

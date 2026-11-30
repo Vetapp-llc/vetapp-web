@@ -250,8 +250,7 @@ export function PetDetailModal({ open, petId, ownerProof, onClose, onViewOwner }
             pet={{
               id: String(pet.id ?? petId), name: pet.name, species: pet.species, breed: pet.breed, sex: pet.sex,
               color: pet.color, birth: pet.birth, chip: pet.chip, chipDate: pet.chipDate, cast: pet.cast,
-              castDate: pet.castDate, ownerPersonalId: pet.ownerPersonalId, ownerName: pet.ownerName,
-              ownerPhone: pet.ownerPhone, ownerEmail: pet.ownerEmail,
+              castDate: pet.castDate,
             }}
             onClose={() => setEditOpen(false)}
             onSaved={() => {

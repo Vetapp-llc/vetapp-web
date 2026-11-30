@@ -11,7 +11,7 @@ import {
 import { Pagination } from "../Pagination";
 import { Button, Card, ConfirmButton, Empty, Field, Modal, Notice, PageTitle, inputClass } from "@/components/ui/kit";
 import { BookAppointmentModal } from "../pet/PetExtras";
-import { getStoredSession } from "@/lib/utils/session";
+import { getStoredSession, signOut } from "@/lib/utils/session";
 
 const MONEY = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -566,7 +566,9 @@ export function AccountView() {
   const saveProfile = async () => {
     setBusy(true);
     setMsg(null);
-    if (await run(() => apiRequest("PUT", "/auth/me", f))) {
+    const phone = f.phone.trim();
+    const changes = { ...f, phone: phone === (me?.phone ?? "").trim() ? undefined : phone };
+    if (await run(() => apiRequest("PUT", "/auth/me", changes))) {
       setMsg(t("saved"));
       refetch();
     }
@@ -576,8 +578,8 @@ export function AccountView() {
     setBusy(true);
     setMsg(null);
     if (await run(() => apiRequest("POST", "/auth/change-password", pw))) {
-      setMsg(t("passwordChanged"));
       setPw({ current_password: "", new_password: "" });
+      signOut();
     }
     setBusy(false);
   };

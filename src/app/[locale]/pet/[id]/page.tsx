@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
-import { cache } from "react";
+import { cookies } from "next/headers";
 import { Link } from "@/i18n/navigation";
-import { petIdPattern } from "@/lib/api/public";
+import { PET_SHARE_COOKIE, petIdPattern, petShareHeaders } from "@/lib/api/public";
 import { localizeSpeciesValue, localizeSex } from "@/lib/utils/localize";
 import ProcedureCards from "./procedure-cards";
 
@@ -13,7 +13,6 @@ type PublicPetInfo = {
   species: string;
   breed: string;
   sex: string;
-  chip: string;
   birth: string | null;
   color: string;
   castrated: boolean;
@@ -30,16 +29,14 @@ type PublicPetResponse = {
   categories: ProcedureCategoryCount[];
 };
 
-// The API decides whether the link is valid (it may temporarily accept
-// links without a token from older app builds), so always ask it.
 type ProfileResult = { status: "ok"; data: PublicPetResponse } | { status: "invalid" | "unavailable" };
 
-const fetchPetProfile = cache(async (id: string, s: string): Promise<ProfileResult> => {
+async function fetchPetProfile(id: string, shareCookie: string | undefined): Promise<ProfileResult> {
   if (!petIdPattern.test(id)) return { status: "invalid" };
-  const query = s ? `?s=${encodeURIComponent(s)}` : "";
   try {
-    const res = await fetch(`${GO_API}/api/public/pets/${encodeURIComponent(id)}${query}`, {
+    const res = await fetch(`${GO_API}/api/public/pets/${encodeURIComponent(id)}`, {
       cache: "no-store",
+      headers: petShareHeaders(id, shareCookie),
     });
     if (!res.ok) {
       return { status: [400, 401, 403, 404, 410].includes(res.status) ? "invalid" : "unavailable" };
@@ -48,12 +45,6 @@ const fetchPetProfile = cache(async (id: string, s: string): Promise<ProfileResu
   } catch {
     return { status: "unavailable" };
   }
-});
-
-type ShareSearch = Promise<{ s?: string | string[] }>;
-
-function shareToken(sp: { s?: string | string[] }): string {
-  return typeof sp.s === "string" ? sp.s : "";
 }
 
 export async function generateMetadata({
@@ -68,15 +59,13 @@ export async function generateMetadata({
 
 export default async function PetProfilePage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string; locale: string }>;
-  searchParams: ShareSearch;
 }) {
   const { id, locale } = await params;
-  const s = shareToken(await searchParams);
+  const shareCookie = (await cookies()).get(PET_SHARE_COOKIE)?.value;
   const t = await getTranslations("petProfile");
-  const profile = await fetchPetProfile(id, s);
+  const profile = await fetchPetProfile(id, shareCookie);
 
   if (profile.status !== "ok") {
     return (
@@ -139,7 +128,6 @@ export default async function PetProfilePage({
             <InfoRow label={t("sex")} value={sex} />
             {pet.birth && <InfoRow label={t("birth")} value={pet.birth} />}
             {pet.color && <InfoRow label={t("color")} value={pet.color} />}
-            {pet.chip && <InfoRow label={t("chip")} value={pet.chip} />}
             <InfoRow
               label={t("castrated")}
               value={pet.castrated ? t("yes") : t("no")}
@@ -160,7 +148,6 @@ export default async function PetProfilePage({
           ) : (
             <ProcedureCards
               petId={id}
-              shareToken={s}
               categories={categories}
             />
           )}

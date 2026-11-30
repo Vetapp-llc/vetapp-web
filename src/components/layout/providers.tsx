@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { getStoredSession, SESSION_KEY } from "@/lib/utils/session";
+import { cleanLegacyStorage, SESSION_KEY } from "@/lib/utils/session";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -17,18 +17,15 @@ export function Providers({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    const initialToken = getStoredSession()?.accessToken;
+    cleanLegacyStorage();
     const reloadOnSessionChange = () => {
-      if (getStoredSession()?.accessToken !== initialToken) {
-        void queryClient.cancelQueries();
-        queryClient.clear();
-        window.location.reload();
-      }
+      window.dispatchEvent(new Event(SESSION_KEY));
+      void queryClient.cancelQueries();
+      queryClient.clear();
+      window.location.reload();
     };
     const onStorage = (event: StorageEvent) => {
-      if (event.storageArea === window.localStorage && (event.key === SESSION_KEY || event.key === null)) {
-        reloadOnSessionChange();
-      }
+      if (event.key === SESSION_KEY) reloadOnSessionChange();
     };
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) reloadOnSessionChange();

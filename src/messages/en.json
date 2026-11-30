@@ -6,6 +6,8 @@
     "welcome": "Welcome"
   },
   "login": {
+    "mfa": "Authenticator code",
+    "errorMfa": "That code is invalid or expired.",
     "title": "Welcome back",
     "subtitle": "Sign in to your VetApp account",
     "email": "Email",

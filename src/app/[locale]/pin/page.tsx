@@ -2,14 +2,14 @@
 
 import { useState, useRef } from "react";
 import { useTranslations } from "next-intl";
-import { useRouter, useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 
 // Share PINs from the owner app are 6 digits and live one hour.
 const PIN_LENGTH = 6;
 
 export default function PinLookupPage() {
-  const t = useTranslations("petProfile");
   const router = useRouter();
+  const t = useTranslations("petProfile");
   const { locale } = useParams<{ locale: string }>();
   const [digits, setDigits] = useState(Array<string>(PIN_LENGTH).fill(""));
   const [error, setError] = useState("");
@@ -57,7 +57,11 @@ export default function PinLookupPage() {
     setError("");
 
     try {
-      const res = await fetch(`/api/public/pets/code/${code}`);
+      const res = await fetch("/api/public/pet-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
       if (!res.ok) {
         setError(res.status === 429 ? t("pinTooMany")
           : res.status === 404 || res.status === 410 ? t("pinNotFound")
@@ -66,7 +70,8 @@ export default function PinLookupPage() {
         return;
       }
       const data = await res.json();
-      router.push(`/${locale}/pet/${data.pet.id}?s=${encodeURIComponent(data.share_token)}`);
+      router.replace(`/${locale}/pet/${data.id}`);
+      router.refresh();
     } catch {
       setError(t("pinUnavailable"));
       setLoading(false);

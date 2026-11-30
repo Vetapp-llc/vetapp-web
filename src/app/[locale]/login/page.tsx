@@ -1,34 +1,39 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { navigatePortal, saveSession } from "@/lib/utils/session";
+import { navigatePortal, notifySessionChanged } from "@/lib/utils/session";
 
-type LoginState = { error: string };
+type LoginState = { error: string; mfa: boolean };
 
 export default function LoginPage() {
   const t = useTranslations("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
   async function loginAction(
-    _prev: LoginState,
+    prev: LoginState,
     formData: FormData,
   ): Promise<LoginState> {
-    const email = formData.get("email") as string;
-    const password = formData.get("password") as string;
+    const mfaCode = formData.get("mfa-code");
 
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, mfa_code: mfaCode }),
       });
 
-      const data = await res.json();
-
       if (!res.ok) {
+        const error = await res.json().catch(() => null);
+        if (error?.code === "mfa_required") {
+          return { error: prev.mfa ? t("errorMfa") : "", mfa: true };
+        }
+        setPassword("");
         return {
+          mfa: false,
           error: res.status === 401 ? t("errorInvalid")
             : res.status === 403 ? t("errorRole")
             : res.status === 429 ? t("errorRateLimited")
@@ -36,22 +41,18 @@ export default function LoginPage() {
         };
       }
 
-      saveSession({
-        accessToken: data.access_token,
-        refreshToken: data.refreshToken,
-        user: data.user,
-        clinic: data.clinic,
-      });
+      notifySessionChanged();
       navigatePortal("/dashboard");
 
-      return { error: "" };
+      return { error: "", mfa: false };
     } catch {
-      return { error: t("errorGeneric") };
+      return { error: t("errorGeneric"), mfa: prev.mfa };
     }
   }
 
   const [state, action, pending] = useActionState(loginAction, {
     error: "",
+    mfa: false,
   });
 
   return (
@@ -91,6 +92,8 @@ export default function LoginPage() {
               </label>
               <input
                 id="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
                 name="email"
                 type="text"
                 required
@@ -110,6 +113,8 @@ export default function LoginPage() {
               </label>
               <input
                 id="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
                 name="password"
                 type="password"
                 required
@@ -118,6 +123,24 @@ export default function LoginPage() {
                 className="w-full rounded-xl border border-border/40 bg-surface/20 px-4 py-3 text-sm text-primary-dark outline-none transition-colors placeholder:text-foreground-muted/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </div>
+
+            {state.mfa && (
+              <div>
+                <label htmlFor="mfa-code" className="mb-1.5 block text-sm font-medium text-primary-dark">
+                  {t("mfa")}
+                </label>
+                <input
+                  id="mfa-code"
+                  name="mfa-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  pattern="[0-9]{6}"
+                  required
+                  className="w-full rounded-xl border border-border/40 bg-surface/20 px-4 py-3 text-sm text-primary-dark focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+            )}
 
             {/* Error */}
             {state.error && (

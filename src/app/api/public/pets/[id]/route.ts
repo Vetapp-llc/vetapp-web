@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { forwardedFor, petIdPattern, shareQuery } from "@/lib/api/public";
+import { PET_SHARE_COOKIE, petIdPattern, petShareHeaders } from "@/lib/api/public";
 
 const GO_API = process.env.NEXT_PUBLIC_API_URL!;
 
@@ -13,9 +13,9 @@ export async function GET(
   }
 
   try {
-    const res = await fetch(`${GO_API}/api/public/pets/${encodeURIComponent(id)}${shareQuery(request)}`, {
+    const res = await fetch(`${GO_API}/api/public/pets/${encodeURIComponent(id)}`, {
       cache: "no-store",
-      headers: forwardedFor(request),
+      headers: petShareHeaders(id, request.cookies.get(PET_SHARE_COOKIE)?.value),
     });
 
     if (!res.ok) {
@@ -30,8 +30,8 @@ export async function GET(
       // Medical data behind a share token: never cache it on the CDN.
       headers: { "Cache-Control": "private, no-store" },
     });
-  } catch (error) {
-    console.error("Public pet profile error:", error);
+  } catch {
+    console.error("Public pet profile unavailable");
     return NextResponse.json({ message: "Server error" }, { status: 500 });
   }
 }

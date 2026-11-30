@@ -8,6 +8,7 @@ import {
   useAllergies, useCertificate, useAppointments, useSlots, useStaff, type CertTreatment,
 } from "@/lib/hooks/useClinicFeatures";
 import { Button, ConfirmButton, Empty, Field, Modal, Notice, inputClass } from "@/components/ui/kit";
+import { PrintableDocument } from "@/components/ui/printable-document";
 
 /* ─── Border-crossing certificate (vet/cross.php) ─── */
 
@@ -77,39 +78,40 @@ export function CertificateModal({ petId, ownerId, onClose }: { petId: string; o
       {error && <Notice>{error.message}</Notice>}
       {c && (
         <div>
-          <style>{`@media print { body * { visibility: hidden; } .cert, .cert * { visibility: visible; } .cert { position: absolute; inset: 0; padding: 24px; } }`}</style>
-          <div className="cert text-primary-dark">
-            <h3 className="mb-3 text-center text-sm font-bold">{L.title}</h3>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <h4 className="mb-1 text-xs font-bold uppercase tracking-wide">{L.pet}</h4>
-                <table className="w-full"><tbody>
-                  <Row k={L.name} v={c.pet.name} />
-                  <Row k={L.species} v={c.pet.pet} />
-                  <Row k={L.breed} v={c.pet.variety} />
-                  <Row k={L.sex} v={c.pet.sex} />
-                  <Row k={L.color} v={c.pet.color} />
-                  <Row k={L.born} v={c.pet.date} />
-                  <Row k={L.chip} v={c.pet.chip} />
-                  <Row k={L.chipDate} v={c.pet.chipd} />
-                  <Row k={L.neutered} v={[c.pet.cast, c.pet.castdate].filter(Boolean).join(" ")} />
-                </tbody></table>
+          <PrintableDocument>
+            <div className="certificate-content text-primary-dark">
+              <h3 className="mb-3 text-center text-sm font-bold">{L.title}</h3>
+              <div className="certificate-details grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <h4 className="mb-1 text-xs font-bold uppercase tracking-wide">{L.pet}</h4>
+                  <table className="w-full"><tbody>
+                    <Row k={L.name} v={c.pet.name} />
+                    <Row k={L.species} v={c.pet.pet} />
+                    <Row k={L.breed} v={c.pet.variety} />
+                    <Row k={L.sex} v={c.pet.sex} />
+                    <Row k={L.color} v={c.pet.color} />
+                    <Row k={L.born} v={c.pet.date} />
+                    <Row k={L.chip} v={c.pet.chip} />
+                    <Row k={L.chipDate} v={c.pet.chipd} />
+                    <Row k={L.neutered} v={[c.pet.cast, c.pet.castdate].filter(Boolean).join(" ")} />
+                  </tbody></table>
+                </div>
+                <div>
+                  <h4 className="mb-1 text-xs font-bold uppercase tracking-wide">{L.owner}</h4>
+                  <table className="w-full"><tbody>
+                    <Row k={L.ownerName} v={c.owner.name} />
+                    <Row k={L.personalId} v={c.owner.personal_id} />
+                    <Row k={L.phone} v={c.owner.phone} />
+                    <Row k={L.address} v={c.owner.address} />
+                  </tbody></table>
+                </div>
               </div>
-              <div>
-                <h4 className="mb-1 text-xs font-bold uppercase tracking-wide">{L.owner}</h4>
-                <table className="w-full"><tbody>
-                  <Row k={L.ownerName} v={c.owner.name} />
-                  <Row k={L.personalId} v={c.owner.personal_id} />
-                  <Row k={L.phone} v={c.owner.phone} />
-                  <Row k={L.address} v={c.owner.address} />
-                </tbody></table>
-              </div>
+              <Treatment title={L.rabies} p={c.rabies} product={(p) => p.vacn} batch />
+              <Treatment title={L.complex} p={c.complex} product={(p) => p.vacn} batch />
+              <Treatment title={L.dehel} p={c.dehelminization} product={(p) => [p.deh !== "სხვა" ? p.deh : "", p.vac].filter(Boolean).join(" ")} />
+              <Treatment title={L.ecto} p={c.ectoparasite} product={ectoProduct} />
             </div>
-            <Treatment title={L.rabies} p={c.rabies} product={(p) => p.vacn} batch />
-            <Treatment title={L.complex} p={c.complex} product={(p) => p.vacn} batch />
-            <Treatment title={L.dehel} p={c.dehelminization} product={(p) => [p.deh !== "სხვა" ? p.deh : "", p.vac].filter(Boolean).join(" ")} />
-            <Treatment title={L.ecto} p={c.ectoparasite} product={ectoProduct} />
-          </div>
+          </PrintableDocument>
           <div className="mt-4 flex justify-end">
             <Button onClick={() => window.print()}>{t("print")}</Button>
           </div>
@@ -205,10 +207,6 @@ export interface EditablePet {
   chipDate?: string;
   cast?: string;
   castDate?: string | null;
-  ownerPersonalId: string;
-  ownerName: string;
-  ownerPhone: string;
-  ownerEmail: string;
 }
 
 export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onClose: () => void; onSaved: () => void }) {
@@ -217,13 +215,12 @@ export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onCl
   const [f, setF] = useState({
     name: pet.name, pet: trimmed(pet.species), variety: pet.breed, sex: trimmed(pet.sex), color: pet.color,
     date: pet.birth ?? "", chip: pet.chip, chipd: pet.chipDate ?? "", cast: pet.cast ?? "", castdate: pet.castDate ?? "",
-    uuid: pet.ownerPersonalId, first_name: pet.ownerName, phone: pet.ownerPhone, email: pet.ownerEmail,
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const isDate = (v: string) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
-  const valid = f.name.trim() && f.uuid.trim() && isDate(f.date) && isDate(f.chipd) && isDate(f.castdate);
+  const valid = f.name.trim() && isDate(f.date) && isDate(f.chipd) && isDate(f.castdate);
 
   const save = async () => {
     setBusy(true);
@@ -273,12 +270,6 @@ export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onCl
             </select>
           </Field>
           <Field label={t("neuteredDate")}><input type="date" className={inputClass} value={f.castdate} onChange={set("castdate")} /></Field>
-        </div>
-        <div className="grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2">
-          <Field label={t("ownerId")}><input className={inputClass} value={f.uuid} onChange={set("uuid")} /></Field>
-          <Field label={t("ownerName")}><input className={inputClass} value={f.first_name} onChange={set("first_name")} /></Field>
-          <Field label={t("phone")}><input className={inputClass} value={f.phone} onChange={set("phone")} /></Field>
-          <Field label={t("email")}><input className={inputClass} value={f.email} onChange={set("email")} /></Field>
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>{t("cancel")}</Button>

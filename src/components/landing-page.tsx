@@ -1,13 +1,26 @@
-import Image from "next/image";
-import { useLocale, useTranslations } from "next-intl";
-import { Link } from "@/i18n/navigation";
-import { LocaleToggle } from "@/components/locale-toggle";
+import type { ComponentProps } from "react";
+import { LandingLocalePicker } from "./landing-locale-picker";
+import type { Locale } from "../i18n/locale-options";
 
 const APP_STORE_URL = "https://apps.apple.com/app/vetapp/id6444080057";
 
-export default function LandingPage() {
-  const t = useTranslations("landing");
-  const locale = useLocale();
+function LandingImage({ priority, ...props }: ComponentProps<"img"> & { priority?: boolean }) {
+  // The landing illustrations are already shipped as static, optimized assets.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} {...props} />;
+}
+
+type LandingPageProps = {
+  locale: Locale;
+  messages: Record<string, string>;
+};
+
+export function LandingPage({ locale, messages }: LandingPageProps) {
+  const t = (key: string) => {
+    const message = messages[key];
+    if (typeof message !== "string") throw new Error(`Missing landing translation: ${locale}.${key}`);
+    return message;
+  };
   const suffix = locale === "en" ? "" : `-${locale}`;
 
   return (
@@ -15,7 +28,7 @@ export default function LandingPage() {
       {/* ─── NAV ─── */}
       <nav className="relative z-30 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-          <Image
+          <LandingImage
             src="/images/vetapp-logo.png"
             alt="VetApp"
             priority
@@ -32,13 +45,13 @@ export default function LandingPage() {
             >
               {t("iosApp")} ↗
             </a>
-            <LocaleToggle />
-            <Link
-              href="/login"
+            <LandingLocalePicker locale={locale} />
+            <a
+              href={`/${locale}/login`}
               className="rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-white transition-all hover:bg-primary/90 active:scale-[0.97]"
             >
               {t("logIn")}
-            </Link>
+            </a>
           </div>
         </div>
       </nav>
@@ -46,11 +59,7 @@ export default function LandingPage() {
       {/* ─── HERO: text left, image right ─── */}
       <section className="relative overflow-hidden bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd]">
         <div
-          className="pointer-events-none absolute inset-0 opacity-[0.025]"
-          style={{
-            backgroundImage: "url(/images/paw.png)",
-            backgroundSize: "120px 120px",
-          }}
+          className="pointer-events-none absolute inset-0 bg-[url('/images/paw.png')] bg-[length:120px_120px] opacity-[0.025]"
         />
         <div className="relative z-10 mx-auto flex max-w-7xl flex-col items-center gap-10 px-6 pt-14 pb-20 lg:flex-row lg:gap-16 lg:pt-20 lg:pb-0">
           <div className="flex-1 text-center lg:text-left">
@@ -65,8 +74,8 @@ export default function LandingPage() {
               {t("heroDesc")}
             </p>
             <div className="mt-10 flex flex-col items-center gap-4 sm:flex-row lg:items-start">
-              <Link
-                href="/login"
+              <a
+                href={`/${locale}/login`}
                 className="group inline-flex items-center gap-2 rounded-2xl bg-primary px-8 py-4 text-base font-bold text-white transition-all hover:shadow-[0_8px_40px_rgba(4,114,216,0.35)] hover:scale-[1.02] active:scale-[0.98]"
               >
                 {t("getStarted")}
@@ -83,11 +92,11 @@ export default function LandingPage() {
                     d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
                   />
                 </svg>
-              </Link>
+              </a>
             </div>
           </div>
           <div className="flex-1 flex justify-center lg:justify-end">
-            <Image
+            <LandingImage
               src="/images/landing-img1.avif"
               alt="VetApp platform"
               width={520}
@@ -114,7 +123,7 @@ export default function LandingPage() {
             </p>
           </div>
           <div className="mt-14 flex justify-center">
-            <Image
+            <LandingImage
               src="/images/landing-img1.avif"
               alt={t("patientRecords")}
               width={720}
@@ -129,7 +138,7 @@ export default function LandingPage() {
       <section className="bg-white px-6 py-20 lg:py-28">
         <div className="mx-auto flex max-w-7xl flex-col-reverse items-center gap-12 lg:flex-row lg:gap-20">
           <div className="flex flex-1 justify-center">
-            <Image
+            <LandingImage
               src="/images/landing-img2.avif"
               alt={t("scheduling")}
               width={480}
@@ -170,7 +179,7 @@ export default function LandingPage() {
             </p>
           </div>
           <div className="flex flex-1 justify-center">
-            <Image
+            <LandingImage
               src="/images/landing-img3.avif"
               alt={t("vaccination")}
               width={480}
@@ -207,14 +216,14 @@ export default function LandingPage() {
             </a>
           </div>
           <div className="mt-14 flex items-end justify-center gap-5">
-            <Image
+            <LandingImage
               src="/images/ios-img-1.png"
               alt="VetApp welcome screen"
               width={180}
               height={360}
               className="rounded-2xl shadow-lg animate-float-up"
             />
-            <Image
+            <LandingImage
               src="/images/ios-img-2.png"
               alt="VetApp pet list"
               width={180}
@@ -234,12 +243,12 @@ export default function LandingPage() {
           <p className="mx-auto mt-3 max-w-md text-sm text-white/50">
             {t("ctaDesc")}
           </p>
-          <Link
-            href="/login"
+          <a
+            href={`/${locale}/login`}
             className="mt-8 inline-flex items-center gap-2 rounded-xl bg-white px-7 py-3 text-sm font-bold text-primary-dark shadow-lg transition-all hover:shadow-xl hover:scale-[1.02] active:scale-[0.98]"
           >
             {t("getStarted")}
-          </Link>
+          </a>
         </div>
       </section>
 
@@ -250,7 +259,7 @@ export default function LandingPage() {
             &copy; {new Date().getFullYear()} VetApp
           </p>
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/70">
-            <Link href="/pin" className="hover:text-white">{t("petPin")}</Link>
+            <a href={`/${locale}/pin`} className="hover:text-white">{t("petPin")}</a>
             <a href={`/support${suffix}.html`} className="hover:text-white">{t("support")}</a>
             <a href={`/privacy-policy${suffix}.html`} className="hover:text-white">{t("privacy")}</a>
             <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white">

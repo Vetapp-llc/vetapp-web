@@ -2,21 +2,11 @@
 
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { useLocale } from "next-intl";
-import { routing } from "@/i18n/routing";
+import { localeOptions, localeStorageKey, type Locale } from "@/i18n/locale-options";
 import { useEffect, useRef, useState } from "react";
 
-type Locale = (typeof routing.locales)[number];
-
-const LOCALES: { code: Locale; short: string; label: string }[] = [
-  { code: "ka", short: "GE", label: "ქართული" },
-  { code: "en", short: "EN", label: "English" },
-  { code: "ru", short: "RU", label: "Русский" },
-];
-
-const STORAGE_KEY = "vetapp-locale";
-
 const isLocale = (v: string): v is Locale =>
-  (routing.locales as readonly string[]).includes(v);
+  localeOptions.some(({ code }) => code === v);
 
 export function LocaleToggle() {
   const locale = useLocale() as Locale;
@@ -27,7 +17,7 @@ export function LocaleToggle() {
 
   // On mount, restore saved preference and redirect if it differs
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(localeStorageKey);
     if (saved && saved !== locale && isLocale(saved)) {
       router.replace(pathname, { locale: saved });
     }
@@ -53,11 +43,11 @@ export function LocaleToggle() {
   const select = (next: Locale) => {
     setOpen(false);
     if (next === locale) return;
-    localStorage.setItem(STORAGE_KEY, next);
+    localStorage.setItem(localeStorageKey, next);
     router.replace(pathname, { locale: next });
   };
 
-  const current = LOCALES.find((l) => l.code === locale) ?? LOCALES[0];
+  const current = localeOptions.find((l) => l.code === locale) ?? localeOptions[0];
 
   return (
     <div ref={ref} className="relative">
@@ -93,7 +83,7 @@ export function LocaleToggle() {
           role="listbox"
           className="absolute right-0 z-50 mt-1.5 min-w-[140px] overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg"
         >
-          {LOCALES.map((l) => (
+          {localeOptions.map((l) => (
             <li key={l.code}>
               <button
                 type="button"

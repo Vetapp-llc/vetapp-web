@@ -23,38 +23,242 @@
     "errorRateLimited": "Too many sign-in attempts. Please try again later."
   },
   "landing": {
-    "badge": "Veterinary Clinic Platform",
-    "heroTitle1": "The future of",
-    "heroTitle2": "veterinary",
-    "heroTitle3": "practice",
-    "heroDesc": "A complete platform for clinics — manage patients, schedule visits, and track vaccinations. Plus a dedicated app for your clients.",
-    "getStarted": "Clinic sign-in",
-    "logIn": "Log in",
-    "iosApp": "iOS App",
-    "patientRecords": "Patient Records",
-    "patientRecordsTitle1": "Every patient,",
-    "patientRecordsTitle2": "fully documented.",
-    "patientRecordsDesc": "Breed, weight, allergies, complete medical history — digital profiles for every animal in your care. Always accessible, always current.",
-    "scheduling": "Smart Scheduling",
-    "schedulingTitle1": "Your calendar,",
-    "schedulingTitle2": "optimized.",
-    "schedulingDesc": "Manage bookings, send automated reminders, and let clients schedule online. Your clinic's time, simplified.",
-    "vaccination": "Vaccination Management",
-    "vaccinationTitle1": "Every vaccine,",
-    "vaccinationTitle2": "on schedule.",
-    "vaccinationDesc": "Automated vaccination schedules with compliance tracking and timely alerts. No patient falls through the cracks.",
-    "clientApp": "Client Mobile App",
-    "clientAppTitle1": "Your clients",
-    "clientAppTitle2": "stay connected.",
-    "clientAppDesc": "Pet owners get their own app to view records, book appointments, and receive vaccine reminders — synced with your clinic in real time.",
-    "appStore": "Available on the App Store",
-    "ctaTitle1": "Modernize your",
-    "ctaTitle2": "practice.",
-    "ctaDesc": "Join veterinary clinics using VetApp to deliver better care and keep clients connected.",
-    "downloadIos": "Download iOS App",
-    "petPin": "Pet passport by PIN",
-    "support": "Support",
-    "privacy": "Privacy policy"
+    "nav": {
+      "services": "Services",
+      "features": "Features",
+      "clinics": "For clinics",
+      "faq": "FAQ",
+      "logIn": "Log in",
+      "shop": "Shop"
+    },
+    "appStore": {
+      "line1": "Download on the",
+      "line2": "App Store"
+    },
+    "hero": {
+      "badge": "Coming soon: grooming, walks and shop",
+      "title1": "Everything your",
+      "title2": "four-legged friend",
+      "title3": "needs, in one app",
+      "desc": "Digital passport, vaccination reminders and your vet clinic history, right on your phone. Soon you'll book grooming, walks and pet hotels and order food in the same place.",
+      "secondary": "Explore services",
+      "trust1": "Free to download",
+      "trust2": "Georgian, English, Russian",
+      "trust3": "Face ID protection",
+      "card1Title": "Grooming booked",
+      "card1Sub": "Saturday · 2:00 PM",
+      "card2Title": "Walk · 45 min",
+      "card2Sub": "3.2 km in Vake Park",
+      "card3Title": "Vaccine done",
+      "card3Sub": "Rabies · confirmed by clinic"
+    },
+    "services": {
+      "eyebrow": "Services",
+      "title": "Everything your pet needs",
+      "desc": "We start with what matters most: health. Everyday services are joining the same app step by step.",
+      "live": "Available",
+      "soon": "Soon",
+      "vet": {
+        "title": "Vet clinics",
+        "desc": "Visits, prescriptions and lab results straight from your clinic."
+      },
+      "passport": {
+        "title": "Digital passport",
+        "desc": "Vaccinations and microchip in one place. Share it with anyone by PIN."
+      },
+      "grooming": {
+        "title": "Grooming",
+        "desc": "Book a salon or an at-home groomer in a few taps."
+      },
+      "walking": {
+        "title": "Dog walking",
+        "desc": "Trusted walkers in your neighbourhood for the days you can't."
+      },
+      "shop": {
+        "title": "Pet shop",
+        "desc": "Food, accessories and care products delivered to your door."
+      },
+      "hotel": {
+        "title": "Pet hotel",
+        "desc": "A safe, caring place while you travel."
+      },
+      "training": {
+        "title": "Training",
+        "desc": "Professional trainers for puppies and grown-ups."
+      },
+      "taxi": {
+        "title": "Pet taxi",
+        "desc": "Comfortable rides to the clinic, groomer or hotel."
+      }
+    },
+    "features": {
+      "eyebrow": "Features",
+      "title": "Health under control, every day",
+      "desc": "VetApp keeps everything important about your pet and reminds you right on time.",
+      "passport": {
+        "title": "Digital passport",
+        "desc": "Every vaccine, microchip and procedure on one card. At the border, the hotel or a new vet, just share a PIN."
+      },
+      "reminders": {
+        "title": "Smart reminders",
+        "desc": "Vaccines, deworming or medicine at home: nothing slips through."
+      },
+      "calendar": {
+        "title": "Calendar",
+        "desc": "All procedures at a glance."
+      },
+      "secure": {
+        "title": "Secure sign-in",
+        "desc": "With your personal ID and Face ID."
+      },
+      "transfer": {
+        "title": "Ownership transfer",
+        "desc": "Hand your pet to a new owner with its full history."
+      }
+    },
+    "mock": {
+      "hello": "Good morning",
+      "myPets": "My pets",
+      "petName": "Bobby",
+      "petBreed": "Labrador · 3 years",
+      "pet2Name": "Luna",
+      "pet2Breed": "British Shorthair · 2 years",
+      "active": "Active",
+      "next": "Rabies vaccine · Dec 12, 11:00",
+      "services": "Services",
+      "chip": "Microchip",
+      "rabies": "Rabies vaccine",
+      "done": "Done",
+      "pin": "Sharing PIN",
+      "toast1Title": "Reminder · VetApp",
+      "toast1Body": "Bobby's rabies vaccine is tomorrow",
+      "toast2Title": "Grooming · soon",
+      "toast2Body": "Book right from the app",
+      "reminder1": "Rabies vaccine",
+      "reminder1Sub": "Tomorrow · 11:00 · Bobby",
+      "reminder2": "Antibiotic",
+      "reminder2Sub": "Twice a day · 09:00 and 21:00",
+      "vetSub": "History and prescriptions",
+      "newServices": "New services"
+    },
+    "steps": {
+      "eyebrow": "How it works",
+      "title": "Get started in three steps",
+      "s1": {
+        "title": "Download VetApp",
+        "desc": "Sign up in seconds. If your clinic uses VetApp, your pet is already waiting for you."
+      },
+      "s2": {
+        "title": "Add your pet",
+        "desc": "Name, breed, photo and microchip. The passport is ready."
+      },
+      "s3": {
+        "title": "We handle the rest",
+        "desc": "Reminders, history and soon every service in one place."
+      }
+    },
+    "partners": {
+      "eyebrow": "For partners",
+      "title": "A groomer, walker or pet shop?",
+      "desc": "Join before we launch services. Pet owners will find you on VetApp and book you directly.",
+      "cta": "Become a partner",
+      "who": {
+        "grooming": "Groomers",
+        "walking": "Walkers",
+        "shop": "Pet shops",
+        "hotel": "Pet hotels",
+        "training": "Trainers",
+        "taxi": "Pet taxi"
+      }
+    },
+    "clinics": {
+      "eyebrow": "For clinics",
+      "title": "A complete portal to run your clinic",
+      "desc": "Patients, visits, inventory and invoices in one system. Your clients see every record in their app right away.",
+      "p1": "Digital patient records",
+      "p2": "Visits and vaccination schedules",
+      "p3": "Inventory and invoices",
+      "p4": "Automatic client reminders",
+      "cta": "Open the clinic portal"
+    },
+    "faq": {
+      "eyebrow": "FAQ",
+      "title": "Frequently asked questions",
+      "free": {
+        "q": "Is VetApp free?",
+        "a": "Downloading the app and adding pets is free. The full digital passport works with a subscription; you'll find the prices in the app."
+      },
+      "soon": {
+        "q": "When will grooming, walks and the shop arrive?",
+        "a": "We're launching services step by step. They'll appear in the “Other” tab as soon as you update the app, with nothing else to set up."
+      },
+      "addPet": {
+        "q": "How do I add my pet?",
+        "a": "If your clinic uses VetApp, your pet appears on your account automatically. If not, add it yourself in the app in a few seconds."
+      },
+      "share": {
+        "q": "How do I share the passport with a vet or a hotel?",
+        "a": "Open your pet's QR code or PIN in the app. The vet or hotel views the passport on vet-app.info without an account."
+      },
+      "privacy": {
+        "q": "Is my data safe?",
+        "a": "Only you and your clinic see your records. Sign-in is protected by password and Face ID, and data travels over an encrypted connection."
+      }
+    },
+    "cta": {
+      "title": "Your pet deserves the best",
+      "desc": "Download VetApp and keep everything in one place: health, reminders and soon every service you need.",
+      "scan": "Scan with your camera or download via the link",
+      "qrAlt": "QR code to download VetApp"
+    },
+    "footer": {
+      "tagline": "Digital passport, reminders and services for pets. All in one app.",
+      "product": "Product",
+      "company": "Company",
+      "petPin": "Passport by PIN",
+      "clinicPortal": "Clinic portal",
+      "downloadIos": "iOS app",
+      "support": "Support",
+      "privacy": "Privacy policy",
+      "madeIn": "Made in Georgia"
+    },
+    "dash": {
+      "alt": "VetApp clinic portal: today's visits",
+      "title": "Today's visits",
+      "visits": "Visits today",
+      "patients": "New patients",
+      "vaccines": "Vaccinations",
+      "week": "Visits this week",
+      "r1": {
+        "pet": "Bobby · Labrador",
+        "proc": "Rabies vaccine",
+        "status": "Done"
+      },
+      "r2": {
+        "pet": "Luna · British Shorthair",
+        "proc": "Routine check-up",
+        "status": "In progress"
+      },
+      "r3": {
+        "pet": "Rex · Caucasian Shepherd",
+        "proc": "Microchipping",
+        "status": "Waiting"
+      }
+    },
+    "shop": {
+      "eyebrow": "Shop · soon",
+      "title": "Food and accessories to your door",
+      "desc": "Everything your pet needs every day. Order in the app and get it delivered.",
+      "notify": "We will notify you in the app at launch",
+      "cats": {
+        "dogFood": "Dog food",
+        "catFood": "Cat food",
+        "meds": "Medicines",
+        "accessories": "Accessories",
+        "toys": "Toys",
+        "hygiene": "Hygiene"
+      }
+    }
   },
   "dashboard": {
     "logout": "Log out",

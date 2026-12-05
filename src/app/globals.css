@@ -133,3 +133,270 @@ body {
 .animate-toast-in {
   animation: toast-in 0.3s ease-out;
 }
+
+/* ─── Landing (static page, see src/components/landing-page.tsx) ───
+   Everything here is CSS-only motion: the landing's CSP allows no inline
+   styles and no scripts besides the language picker. Content is fully
+   visible without these effects (no scroll-timeline support, or reduced
+   motion), the animations only add to it. */
+@font-face {
+  font-family: "Noto Sans Georgian";
+  src: url("/fonts/noto-sans-georgian.woff2") format("woff2");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0589, U+10A0-10FF, U+1C90-1CBA, U+1CBD-1CBF, U+205A, U+2D00-2D2F, U+2E31;
+}
+
+.landing {
+  font-family: "Noto Sans Georgian", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html:has(.landing) {
+  scroll-behavior: smooth;
+}
+
+.lp-gradient-text {
+  background: linear-gradient(100deg, #0472d8 10%, #38bdf8 55%, #0472d8 90%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lp-shine 6s linear infinite;
+}
+
+/* Hero entrance, staggered. */
+.lp-in { animation: lp-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.lp-d1 { animation-delay: 0.08s; }
+.lp-d2 { animation-delay: 0.18s; }
+.lp-d3 { animation-delay: 0.3s; }
+.lp-d4 { animation-delay: 0.42s; }
+
+/* Soft colour blobs drifting behind sections. */
+.lp-blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(60px);
+  animation: lp-drift 18s ease-in-out infinite alternate;
+}
+.lp-blob-a { width: 26rem; height: 26rem; left: -8rem; top: -6rem; background: #bfdcfb; opacity: 0.7; }
+.lp-blob-b { width: 22rem; height: 22rem; right: -6rem; top: 4rem; background: #c7f0ff; opacity: 0.8; animation-duration: 22s; animation-delay: -6s; }
+.lp-blob-c { width: 18rem; height: 18rem; left: 40%; bottom: -8rem; background: #ffe1c7; opacity: 0.55; animation-duration: 26s; animation-delay: -12s; }
+.lp-blob-dark-a { width: 30rem; height: 30rem; left: -10rem; top: -10rem; background: #0472d8; opacity: 0.35; }
+.lp-blob-dark-b { width: 24rem; height: 24rem; right: -8rem; bottom: -10rem; background: #38bdf8; opacity: 0.2; animation-delay: -9s; }
+.lp-blob-cta { width: 26rem; height: 26rem; right: -8rem; top: -10rem; background: #38bdf8; opacity: 0.35; z-index: -1; }
+
+/* Hero: floating cards, orbit, phone notifications. */
+.lp-float-a { animation: lp-float 6s ease-in-out infinite; }
+.lp-float-b { animation: lp-float 7s ease-in-out -2s infinite; }
+.lp-float-c { animation: lp-float 6.5s ease-in-out -4s infinite; }
+.lp-orbit { animation: lp-spin 40s linear infinite; }
+.lp-orbit-dot { animation: lp-spin 40s linear infinite reverse; }
+.lp-ping { animation: lp-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
+
+.lp-toast { opacity: 0; transform: translateY(-120%); animation: lp-toast 9s cubic-bezier(0.2, 0.8, 0.2, 1) infinite; }
+.lp-toast-a { animation-delay: 1.2s; }
+.lp-toast-b { animation-delay: 5.7s; }
+
+.lp-marquee { animation: lp-marquee 38s linear infinite; }
+.lp-marquee:hover { animation-play-state: paused; }
+
+/* Gentle bobbing chips (partners, CTA). */
+.lp-bob { animation: lp-float 5s ease-in-out infinite; }
+.lp-bob-1 { animation-delay: -1.6s; }
+.lp-bob-2 { animation-delay: -3.2s; }
+
+/* Service cards: the icon wiggles on hover. */
+.lp-card:hover .lp-icon { animation: lp-wiggle 0.6s ease-in-out; }
+
+/* Reminder bell rings now and then. */
+.lp-ring svg { transform-origin: 50% 10%; animation: lp-ring 4s ease-in-out infinite; }
+
+/* Passport PIN digits light up one after another. */
+.lp-pin { animation: lp-pin 3.6s ease-in-out infinite; }
+.lp-pin:nth-child(2) { animation-delay: 0.15s; }
+.lp-pin:nth-child(3) { animation-delay: 0.3s; }
+.lp-pin:nth-child(4) { animation-delay: 0.45s; }
+.lp-pin:nth-child(5) { animation-delay: 0.6s; }
+.lp-pin:nth-child(6) { animation-delay: 0.75s; }
+
+.lp-faq[open] > p { animation: lp-rise 0.35s ease-out both; }
+
+/* Thin scroll-progress bar under the browser chrome. */
+.lp-progress { display: none; }
+
+@supports (animation-timeline: view()) {
+  .lp-reveal {
+    animation: lp-reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 30%;
+  }
+  .grid > .lp-reveal:nth-child(4n + 2),
+  ol > .lp-reveal:nth-child(3) { animation-range: entry 6% cover 34%; }
+  .grid > .lp-reveal:nth-child(4n + 3),
+  ol > .lp-reveal:nth-child(4) { animation-range: entry 12% cover 38%; }
+  .grid > .lp-reveal:nth-child(4n + 4) { animation-range: entry 18% cover 42%; }
+
+  .lp-line {
+    animation: lp-grow linear both;
+    animation-timeline: view();
+    animation-range: entry 10% cover 45%;
+  }
+
+  .lp-tilt {
+    animation: lp-tilt linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 50%;
+  }
+
+  .lp-hero-phone > * {
+    animation: lp-phone-scroll linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 70vh;
+  }
+
+  .lp-progress {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 3px;
+    z-index: 60;
+    transform-origin: 0 50%;
+    background: linear-gradient(90deg, #0472d8, #38bdf8);
+    animation: lp-grow linear both;
+    animation-timeline: scroll(root);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing *,
+  .landing *::before,
+  .landing *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .landing .lp-toast-a { opacity: 1; transform: none; }
+  html:has(.landing) { scroll-behavior: auto; }
+}
+
+@keyframes lp-rise {
+  from { opacity: 0; transform: translateY(22px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lp-reveal {
+  from { opacity: 0; transform: translateY(48px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lp-shine {
+  to { background-position: 200% center; }
+}
+@keyframes lp-drift {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(3rem, 2rem) scale(1.12); }
+  100% { transform: translate(-2rem, 3rem) scale(0.95); }
+}
+@keyframes lp-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+@keyframes lp-spin {
+  to { rotate: 360deg; }
+}
+@keyframes lp-ping {
+  75%, 100% { transform: scale(2.4); opacity: 0; }
+}
+@keyframes lp-toast {
+  0% { opacity: 0; transform: translateY(-120%); }
+  6%, 42% { opacity: 1; transform: translateY(0); }
+  50%, 100% { opacity: 0; transform: translateY(-120%); }
+}
+@keyframes lp-marquee {
+  to { transform: translateX(calc(-50% - 0.5rem)); }
+}
+@keyframes lp-wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-10deg) scale(1.08); }
+  60% { transform: rotate(8deg) scale(1.08); }
+}
+@keyframes lp-ring {
+  0%, 70%, 100% { transform: rotate(0); }
+  74% { transform: rotate(16deg); }
+  78% { transform: rotate(-14deg); }
+  82% { transform: rotate(10deg); }
+  86% { transform: rotate(-6deg); }
+  90% { transform: rotate(0); }
+}
+@keyframes lp-pin {
+  0%, 60%, 100% { transform: none; background: #e8f2fd; color: #0472d8; }
+  20% { transform: translateY(-4px); background: #0472d8; color: #fff; }
+}
+@keyframes lp-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes lp-tilt {
+  from { transform: perspective(1200px) rotateY(-14deg) rotateX(6deg) translateY(40px); }
+  to { transform: none; }
+}
+@keyframes lp-phone-scroll {
+  to { transform: translateY(-40px) rotate(-3deg) scale(0.97); }
+}
+
+/* Clinic mockup: visit rows slide in, weekly bars grow, on a loop. */
+.lp-row { animation: lp-row 8s ease-in-out infinite; }
+.lp-row-1 { animation-delay: 0.25s; }
+.lp-row-2 { animation-delay: 0.5s; }
+.lp-bar { transform-origin: bottom; animation: lp-bar 8s ease-in-out infinite; }
+.lp-bar:nth-child(2) { animation-delay: 0.08s; }
+.lp-bar:nth-child(3) { animation-delay: 0.16s; }
+.lp-bar:nth-child(4) { animation-delay: 0.24s; }
+.lp-bar:nth-child(5) { animation-delay: 0.32s; }
+.lp-bar:nth-child(6) { animation-delay: 0.4s; }
+.lp-bar:nth-child(7) { animation-delay: 0.48s; }
+
+@keyframes lp-row {
+  0% { opacity: 0; transform: translateX(-14px); }
+  8%, 88% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateX(14px); }
+}
+@keyframes lp-bar {
+  0% { transform: scaleY(0.1); }
+  12%, 88% { transform: scaleY(1); }
+  100% { transform: scaleY(0.1); }
+}
+
+/* Category cards: slightly tilted stickers that straighten on hover. */
+.lp-cat { rotate: -3deg; }
+.lp-cat-1 { rotate: 2deg; }
+.lp-cat-2 { rotate: -1.5deg; }
+.lp-cat-3 { rotate: 3deg; }
+.lp-cat-4 { rotate: -2deg; }
+.lp-cat:hover { rotate: 0deg; }
+.lp-cat:hover .lp-icon { animation: lp-wiggle 0.6s ease-in-out; }
+
+/* Shop preview: bags sway, placeholder text shimmers. */
+.lp-bag { transform-origin: 50% 100%; animation: lp-sway 5s ease-in-out infinite; }
+.lp-bag-1 { animation-delay: -1.7s; }
+.lp-bag-2 { animation-delay: -3.4s; }
+.lp-shimmer {
+  background: linear-gradient(90deg, #edf3fa 0%, #dbe7f5 40%, #edf3fa 80%);
+  background-size: 200% 100%;
+  animation: lp-shimmer 1.8s linear infinite;
+}
+.lp-ring-self { transform-origin: 50% 10%; animation: lp-ring 4s ease-in-out infinite; }
+
+/* Download block: scanner line over the QR code, phone peeking up. */
+.lp-scan { animation: lp-scan 2.6s ease-in-out infinite alternate; }
+.lp-peek { animation: lp-float 6s ease-in-out infinite; }
+
+@keyframes lp-sway {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(2deg) translateY(-3px); }
+}
+@keyframes lp-shimmer {
+  to { background-position: -200% 0; }
+}
+@keyframes lp-scan {
+  from { transform: translateY(0); }
+  to { transform: translateY(7.4rem); }
+}

@@ -103,6 +103,18 @@ function money(v: number): string {
 const PRICE_RE = /^\d{1,9}(\.\d{1,2})?$/;
 
 /**
+ * A procedure needs a price the vet typed or the price list filled in.
+ * An empty field used to be saved as 0 — with a 0 ₾ payment — and clinics
+ * without a price list (most of them on the old site) got exactly that.
+ * A free procedure is entered as 0 on purpose.
+ */
+function priceProblem(price: string): "missing" | "invalid" | null {
+  const v = price.trim();
+  if (v === "") return "missing";
+  return PRICE_RE.test(v) ? null : "invalid";
+}
+
+/**
  * The visit's shared notes: entered once at the top and saved on every
  * procedure of the visit, so the procedure cards leave them out.
  */
@@ -122,7 +134,7 @@ function buildProcBody(proc: ProcedureEntry, visit: VisitData): Record<string, u
     tp: proc.tp,
     tpname: proc.tpname,
     date: visit.date,
-    price: proc.price.trim() || "0",
+    price: proc.price.trim(),
     vetname: visit.vetId || undefined,
   };
   for (const [col, val] of Object.entries(proc.values)) {
@@ -410,11 +422,15 @@ export function VisitBuilder({
 
   const invalid = useMemo(
     () => visitData.procedures.some(
-      (p) => missingFields(p, formByTp.get(p.tp)).length > 0 || (p.price.trim() !== "" && !PRICE_RE.test(p.price.trim())),
+      (p) => missingFields(p, formByTp.get(p.tp)).length > 0 || priceProblem(p.price) !== null,
     ),
     [visitData.procedures, formByTp],
   );
-  const canProceedToPayment = visitData.procedures.length > 0 && !invalid && !!visitData.date;
+  const priceMissing = useMemo(
+    () => !pricesLoading && visitData.procedures.some((p) => priceProblem(p.price) === "missing"),
+    [visitData.procedures, pricesLoading],
+  );
+  const canProceedToPayment = visitData.procedures.length > 0 && !invalid && !pricesLoading && !!visitData.date;
 
   /* ─── Submission ─── */
 
@@ -763,7 +779,7 @@ export function VisitBuilder({
               <div>
                 <span className="text-xs text-foreground-muted/50">{t("total")}</span>
                 <span className="ml-2 text-lg font-bold text-primary-dark">{pricesLoading ? "..." : `${subtotal} ₾`}</span>
-                {invalid && <p className="text-xs text-red-600">{t("requiredMissing")}</p>}
+                {invalid && <p className="text-xs text-red-600">{priceMissing ? t("priceMissing") : t("requiredMissing")}</p>}
               </div>
               <button onClick={() => setStep("pay")} disabled={!canProceedToPayment} className="rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-white hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
                 {t("continueToPayment")} →
@@ -795,7 +811,8 @@ interface ProcedureCardProps {
 
 function ProcedureCard({ proc, form, expanded, onToggle, onPrice, onValue, onRemove, locale, t, pricesLoading }: ProcedureCardProps) {
   const missing = missingFields(proc, form);
-  const badPrice = proc.price.trim() !== "" && !PRICE_RE.test(proc.price.trim());
+  // While the price list loads it may still fill the field: don't flag it yet.
+  const badPrice = !pricesLoading && priceProblem(proc.price) !== null;
   return (
     <div className={`rounded-xl border bg-white ${missing.length || badPrice ? "border-red-200" : "border-gray-100"}`}>
       <div className="flex items-center gap-3 px-4 py-3">
@@ -813,8 +830,9 @@ function ProcedureCard({ proc, form, expanded, onToggle, onPrice, onValue, onRem
           <input
             type="text" inputMode="decimal" value={proc.price}
             onChange={(e) => onPrice(e.target.value)}
-            placeholder={pricesLoading ? "..." : "0"}
+            placeholder={pricesLoading ? "..." : "—"}
             aria-label={t("price")}
+            aria-invalid={badPrice}
             className={`w-24 rounded-lg border px-2 py-1.5 text-right text-sm ${badPrice ? "border-red-400" : "border-gray-200"}`}
           />
           <span className="text-sm text-foreground-muted">₾</span>

@@ -285,6 +285,7 @@
     "vetMe": "Me",
     "paymentFailed": "Payment failed",
     "requiredMissing": "Fill the required fields",
+    "priceMissing": "Enter a price for every procedure (0 if free)",
     "remove": "Remove",
     "sharedNotesHint": "Anamnesis, diagnosis and notes are entered once and saved on every procedure of this visit.",
     "noExtraFields": "No extra fields"

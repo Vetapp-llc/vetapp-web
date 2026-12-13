@@ -77,10 +77,11 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
   const invalidate = useInvalidatePet();
   const [editing, setEditing] = useState<ProcedureRow | null>(null);
   const [editingDay, setEditingDay] = useState<DayGroup | null>(null);
+  const [historyOpen, setHistoryOpen] = useState<boolean | null>(null);
   const [paying, setPaying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const records = data?.data ?? [];
+  const records = useMemo(() => data?.data ?? [], [data]);
   const days = useMemo(() => groupByDay(records), [records]);
   const unpaid = unpaidData?.data ?? [];
   const vetName = (id: string) => staff?.find((s) => String(s.id) === id)?.first_name ?? "";
@@ -102,9 +103,9 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
     <div className="space-y-3">
       {register.isError && <Notice>{tf("unavailable")}</Notice>}
       {register.data?.enabled && !!register.data.receipts?.length && (
-        <details open={register.data.busy} className="space-y-2">
+        <details open={historyOpen ?? register.data.busy} onToggle={(e) => setHistoryOpen(e.currentTarget.open)} className="space-y-2">
           <summary className="cursor-pointer text-sm font-semibold text-primary-dark">{tf("history")}</summary>
-          {register.data.receipts.map((r) => <FiscalSlip key={r.id} receipt={r} />)}
+          {register.data.receipts.map((r) => <FiscalSlip key={r.id} receipt={r} register={register.data?.enabled ? register.data : undefined} />)}
         </details>
       )}
       {actionError && <Notice>{actionError}</Notice>}
@@ -223,6 +224,7 @@ function RecordItem({
 }) {
   const t = useTranslations("features");
   const tv = useTranslations("visit");
+  const tf = useTranslations("fiscal");
   const [open, setOpen] = useState(false);
   const paid = r.phone === "1";
   const values = recordValues(r);
@@ -237,7 +239,9 @@ function RecordItem({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-primary-dark">{localizeProcedureType(r.tpname, locale)}</span>
             {r.vac && <span className="truncate text-xs text-foreground-muted/60">{r.vac}</span>}
-            <PaidBadge paid={paid} paidLabel={t("paid")} unpaidLabel={t("unpaid")} />
+            {r.company === "RUB-refunded"
+              ? <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">{tf("reversed")}</span>
+              : <PaidBadge paid={paid} paidLabel={t("paid")} unpaidLabel={t("unpaid")} />}
           </div>
           <p className="mt-0.5 text-xs text-foreground-muted/60">
             {[vetName, r.price ? `${r.price} ${currency}` : "", r.date2 && /^\d{4}-/.test(r.date2) ? `${t("nextDue")}: ${r.date2}` : ""]
@@ -491,7 +495,6 @@ function PayUnpaidModal({
 }) {
   const t = useTranslations("features");
   const register = useRegister(petId);
-  const [locked, setLocked] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(() => new Set(items.map((i) => i.id)));
   const sum = items.filter((i) => selected.has(i.id)).reduce((s, i) => s + (parseFloat(i.price) || 0), 0);
   const [amount, setAmount] = useState(String(sum));
@@ -526,24 +529,23 @@ function PayUnpaidModal({
     <Modal open title={t("takePayment")} onClose={onClose}>
       <div className="space-y-3">
         {err && <Notice>{err}</Notice>}
-        <ul className="space-y-1">
-          {items.map((i) => (
-            <li key={i.id}>
-              <label className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50">
-                <span className="flex items-center gap-2">
-                  <input type="checkbox" disabled={locked} checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
-                  {localizeProcedureType(i.tpname, locale)} <span className="text-xs text-foreground-muted/60">{i.date}</span>
-                </span>
-                <span className="font-semibold">{i.price || 0} {register.data?.enabled ? "₽" : "₾"}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
         {register.data?.enabled ? (
-          <FiscalCheckout key={[...selected].join("-")} petId={petId} items={items.filter(i => selected.has(i.id))}
-            onLock={() => setLocked(true)} onDone={onPaid} />
+          <FiscalCheckout key={[...selected].join("-")} petId={petId} items={items} selected={selected} onToggle={toggle} onDone={onPaid} />
         ) : register.data && !register.isError && (
           <>
+            <ul className="space-y-1">
+              {items.map((i) => (
+                <li key={i.id}>
+                  <label className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50">
+                    <span className="flex items-center gap-2">
+                      <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
+                      {localizeProcedureType(i.tpname, locale)} <span className="text-xs text-foreground-muted/60">{i.date}</span>
+                    </span>
+                    <span className="font-semibold">{i.price || 0} ₾</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("amount")}>
                 <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />

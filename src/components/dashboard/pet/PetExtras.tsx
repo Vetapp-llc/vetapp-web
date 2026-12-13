@@ -210,24 +210,53 @@ export interface EditablePet {
   castDate?: string | null;
 }
 
-export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onClose: () => void; onSaved: () => void }) {
-  const t = useTranslations("features");
+type PetFormState = {
+  name: string; pet: string; variety: string; sex: string; color: string;
+  date: string; chip: string; chipd: string; cast: string; castdate: string;
+};
+
+function petFormState(pet: EditablePet): PetFormState {
   const trimmed = (v?: string | null) => (v ?? "").trim();
-  const [f, setF] = useState({
+  return {
     name: pet.name, pet: trimmed(pet.species), variety: pet.breed, sex: trimmed(pet.sex), color: pet.color,
     date: pet.birth ?? "", chip: pet.chip, chipd: pet.chipDate ?? "", cast: pet.cast ?? "", castdate: pet.castDate ?? "",
-  });
+  };
+}
+
+/**
+ * The pet's editable details. On the pet page it is the patient card
+ * itself (save appears once something changed); the modal wraps it too.
+ */
+export function PetEditForm({
+  pet, onSaved, onCancel, columns = 3, extra,
+}: {
+  pet: EditablePet;
+  onSaved: () => void;
+  onCancel?: () => void;
+  columns?: 2 | 3;
+  /** Shown under a field, keyed by field: e.g. the age next to the birth date. */
+  extra?: Partial<Record<keyof PetFormState, React.ReactNode>>;
+}) {
+  const t = useTranslations("features");
+  const initial = petFormState(pet);
+  const [f, setF] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const [saved, setSaved] = useState(false);
+  const set = (k: keyof PetFormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    setSaved(false);
+    setF({ ...f, [k]: e.target.value });
+  };
   const isDate = (v: string) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
   const valid = f.name.trim() && isDate(f.date) && isDate(f.chipd) && isDate(f.castdate);
+  const dirty = (Object.keys(f) as (keyof PetFormState)[]).some((k) => f[k] !== initial[k]);
 
   const save = async () => {
     setBusy(true);
     setErr(null);
     try {
       await apiRequest("PUT", `/pets/${pet.id}`, f);
+      setSaved(true);
       onSaved();
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("error"));
@@ -237,46 +266,63 @@ export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onCl
   };
 
   const speciesOptions = ["ძაღლი", "კატა", "სხვა"];
+  const field = (k: keyof PetFormState, label: string, control: React.ReactNode) => (
+    <Field label={label}>
+      {control}
+      {extra?.[k]}
+    </Field>
+  );
+  return (
+    <div className="space-y-3">
+      {err && <Notice>{err}</Notice>}
+      <div className={`grid grid-cols-1 gap-3 ${columns === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        {field("name", t("name"), <input className={inputClass} value={f.name} onChange={set("name")} />)}
+        {field("pet", t("species"), (
+          <select className={inputClass} value={f.pet} onChange={set("pet")}>
+            {!speciesOptions.includes(f.pet) && <option value={f.pet}>{f.pet}</option>}
+            <option value="ძაღლი">{t("dog")}</option>
+            <option value="კატა">{t("cat")}</option>
+            <option value="სხვა">{t("otherSpecies")}</option>
+          </select>
+        ))}
+        {field("variety", t("breed"), <input className={inputClass} value={f.variety} onChange={set("variety")} />)}
+        {field("sex", t("sex"), (
+          <select className={inputClass} value={f.sex} onChange={set("sex")}>
+            <option value="">—</option>
+            <option value="ხვადი">{t("male")}</option>
+            <option value="ძუ">{t("female")}</option>
+          </select>
+        ))}
+        {field("color", t("color"), <input className={inputClass} value={f.color} onChange={set("color")} />)}
+        {field("date", t("birthDate"), <input type="date" className={inputClass} value={f.date} onChange={set("date")} />)}
+        {field("chip", t("chip"), <input className={inputClass} value={f.chip} onChange={set("chip")} />)}
+        {field("chipd", t("chipDate"), <input type="date" className={inputClass} value={f.chipd} onChange={set("chipd")} />)}
+        {field("cast", t("neutered"), (
+          <select className={inputClass} value={f.cast} onChange={set("cast")}>
+            <option value="">—</option>
+            <option value="კასტრაცია">კასტრაცია</option>
+            <option value="სტერილიზაცია">სტერილიზაცია</option>
+          </select>
+        ))}
+        {field("castdate", t("neuteredDate"), <input type="date" className={inputClass} value={f.castdate} onChange={set("castdate")} />)}
+      </div>
+      {(onCancel || dirty || saved) && (
+        <div className="flex items-center justify-end gap-2">
+          {saved && !dirty && <span className="text-xs font-semibold text-emerald-600">✓ {t("saved")}</span>}
+          {onCancel && <Button variant="secondary" onClick={onCancel}>{t("cancel")}</Button>}
+          {!onCancel && dirty && <Button variant="secondary" onClick={() => setF(initial)}>{t("cancel")}</Button>}
+          {(onCancel || dirty) && <Button onClick={save} disabled={busy || !valid || !dirty}>{busy ? t("saving") : t("save")}</Button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function EditPetModal({ pet, onClose, onSaved }: { pet: EditablePet; onClose: () => void; onSaved: () => void }) {
+  const t = useTranslations("features");
   return (
     <Modal open title={t("editPet")} onClose={onClose} wide zIndex="z-[75]">
-      <div className="space-y-3">
-        {err && <Notice>{err}</Notice>}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Field label={t("name")}><input className={inputClass} value={f.name} onChange={set("name")} /></Field>
-          <Field label={t("species")}>
-            <select className={inputClass} value={f.pet} onChange={set("pet")}>
-              {!speciesOptions.includes(f.pet) && <option value={f.pet}>{f.pet}</option>}
-              <option value="ძაღლი">{t("dog")}</option>
-              <option value="კატა">{t("cat")}</option>
-              <option value="სხვა">{t("otherSpecies")}</option>
-            </select>
-          </Field>
-          <Field label={t("breed")}><input className={inputClass} value={f.variety} onChange={set("variety")} /></Field>
-          <Field label={t("sex")}>
-            <select className={inputClass} value={f.sex} onChange={set("sex")}>
-              <option value="">—</option>
-              <option value="ხვადი">{t("male")}</option>
-              <option value="ძუ">{t("female")}</option>
-            </select>
-          </Field>
-          <Field label={t("color")}><input className={inputClass} value={f.color} onChange={set("color")} /></Field>
-          <Field label={t("birthDate")}><input type="date" className={inputClass} value={f.date} onChange={set("date")} /></Field>
-          <Field label={t("chip")}><input className={inputClass} value={f.chip} onChange={set("chip")} /></Field>
-          <Field label={t("chipDate")}><input type="date" className={inputClass} value={f.chipd} onChange={set("chipd")} /></Field>
-          <Field label={t("neutered")}>
-            <select className={inputClass} value={f.cast} onChange={set("cast")}>
-              <option value="">—</option>
-              <option value="კასტრაცია">კასტრაცია</option>
-              <option value="სტერილიზაცია">სტერილიზაცია</option>
-            </select>
-          </Field>
-          <Field label={t("neuteredDate")}><input type="date" className={inputClass} value={f.castdate} onChange={set("castdate")} /></Field>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>{t("cancel")}</Button>
-          <Button onClick={save} disabled={busy || !valid}>{busy ? t("saving") : t("save")}</Button>
-        </div>
-      </div>
+      <PetEditForm pet={pet} onSaved={onSaved} onCancel={onClose} />
     </Modal>
   );
 }

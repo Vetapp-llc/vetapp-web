@@ -3,45 +3,73 @@
 import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { Link, usePathname } from "@/i18n/navigation";
+import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { LocaleToggle } from "@/components/locale-toggle";
-import { getClinicInfo, signOut } from "@/lib/utils/session";
+import { getClinicInfo, getStoredSession, signOut } from "@/lib/utils/session";
+import { PinQuickLogin } from "@/components/layout/pin-quick-login";
 import { PortalAccess } from "@/components/layout/portal-access";
+import { useStaff } from "@/lib/hooks/useClinicFeatures";
+import { clinicPhotoUrl, memberPhotoUrl, usePhotos } from "@/lib/hooks/usePhotos";
+import { Avatar } from "@/components/ui/avatar";
 import { DashboardViewProvider, useDashboardView } from "@/lib/context/DashboardViewContext";
 import type { ViewId } from "@/lib/context/DashboardViewContext";
+import { ADMIN_VIEWS, useAdminMode } from "@/lib/hooks/useAdminMode";
+import { AdminModePill, lockIcon } from "@/components/dashboard/AdminGate";
 
-/* ─── Menu Dropdown (navbar version) ─── */
-function NavMenuDropdown() {
-  const t = useTranslations("dashboard");
+/* ─── Dashboard menu ───
+   Two layouts while we compare them: a left sidebar (default) and a row
+   in the top bar (?nav=top). Both collapse to icons only; expanding slides
+   the labels out to the right. */
+const MENU_EXPANDED_KEY = "vetapp-nav-expanded";
+
+type MenuLayout = "side" | "top";
+
+// PortalAccess renders the dashboard only on the client, so the browser
+// APIs below are safe to read during render.
+function readMenuLayout(): MenuLayout {
+  return new URLSearchParams(window.location.search).get("nav") === "top" ? "top" : "side";
+}
+
+function readMenuExpanded(): boolean {
+  try {
+    return localStorage.getItem(MENU_EXPANDED_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function useMenuExpanded(): [boolean, () => void] {
+  const [expanded, setExpanded] = useState(readMenuExpanded);
+  const toggle = () => {
+    const next = !expanded;
+    setExpanded(next);
+    try {
+      localStorage.setItem(MENU_EXPANDED_KEY, next ? "1" : "0");
+    } catch {
+      // The menu still toggles; it just won't be remembered.
+    }
+  };
+  return [expanded, toggle];
+}
+
+const chevronsIcon = (
+  <path fillRule="evenodd" d="M4.21 14.77a.75.75 0 01.02-1.06L7.94 10 4.23 6.29a.75.75 0 111.06-1.06l4.24 4.24a.75.75 0 010 1.06l-4.24 4.24a.75.75 0 01-1.08 0zm6 0a.75.75 0 01.02-1.06L13.94 10l-3.71-3.71a.75.75 0 111.06-1.06l4.24 4.24a.75.75 0 010 1.06l-4.24 4.24a.75.75 0 01-1.08 0z" clipRule="evenodd" />
+);
+
+function useMenuItems() {
   const tc = useTranslations("clinic");
   const tm = useTranslations("menu");
-  const { view, setView } = useDashboardView();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  const items: { id: ViewId; label: string; icon: React.ReactNode }[] = [
+  const { data: admin } = useAdminMode();
+  const items: { id: ViewId; label: string; icon: React.ReactNode; locked?: boolean }[] = [
     {
       id: "stats",
       label: tc("statsTab"),
       icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z" /></svg>,
     },
     {
-      id: "pets",
-      label: tc("petsTab"),
+      id: "patients",
+      label: tc("patientsTab"),
       icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M6.5 2C5.12 2 4 3.12 4 4.5S5.12 7 6.5 7 9 5.88 9 4.5 7.88 2 6.5 2zM13.5 2C12.12 2 11 3.12 11 4.5S12.12 7 13.5 7 16 5.88 16 4.5 14.88 2 13.5 2zM3 9c-1.38 0-2.5 1.12-2.5 2.5S1.62 14 3 14s2.5-1.12 2.5-2.5S4.38 9 3 9zM17 9c-1.38 0-2.5 1.12-2.5 2.5S15.62 14 17 14s2.5-1.12 2.5-2.5S18.38 9 17 9zM10 8c-2.21 0-4 2.24-4 5s1.79 5 4 5 4-2.24 4-5-1.79-5-4-5z" /></svg>,
-    },
-    {
-      id: "owners",
-      label: tc("ownersTab"),
-      icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z" /></svg>,
     },
     {
       id: "appointments",
@@ -73,41 +101,271 @@ function NavMenuDropdown() {
       label: tm("account"),
       icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clipRule="evenodd" /></svg>,
     },
-    {
-      id: "wideSearch",
-      label: t("wideSearch"),
-      icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" /></svg>,
-    },
   ];
+  // Admin-mode views: hidden from vets who can never open them, marked
+  // with a lock until this sign-in unlocks admin mode.
+  return items
+    .filter((item) => !ADMIN_VIEWS.has(item.id) || !!admin?.role)
+    .map((item) => ({ ...item, locked: ADMIN_VIEWS.has(item.id) && !admin?.unlocked }));
+}
+
+function MenuIcon({ icon, locked }: { icon: React.ReactNode; locked?: boolean }) {
+  return (
+    <span className="relative shrink-0">
+      {icon}
+      {locked && (
+        <span className="absolute -bottom-1 -right-1.5 flex h-3 w-3 items-center justify-center rounded-full bg-white text-amber-600 [&>svg]:h-2.5 [&>svg]:w-2.5">
+          {lockIcon}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Opens a dashboard view; from a pet or owner page it goes back to the dashboard first. */
+function useOpenView() {
+  const { setView, showView } = useDashboardView();
+  const pathname = usePathname();
+  const router = useRouter();
+  return (v: ViewId) => {
+    if (pathname === "/dashboard") {
+      setView(v);
+      return;
+    }
+    showView(v);
+    router.push("/dashboard");
+  };
+}
+
+function MenuLabel({ expanded, children }: { expanded: boolean; children: React.ReactNode }) {
+  return (
+    <span
+      aria-hidden={!expanded}
+      className={`overflow-hidden whitespace-nowrap transition-[max-width,opacity,margin] duration-300 ease-out ${
+        expanded ? "ml-2 max-w-[14rem] opacity-100" : "ml-0 max-w-0 opacity-0"
+      }`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/* Left sidebar, md and up. */
+function SideMenu({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  const t = useTranslations("dashboard");
+  const { view } = useDashboardView();
+  const setView = useOpenView();
+  const onDashboard = usePathname() === "/dashboard";
+  const items = useMenuItems();
+  const toggleLabel = expanded ? t("collapseMenu") : t("expandMenu");
+
+  return (
+    <aside
+      className={`sticky top-[var(--dash-nav-h,0px)] hidden h-[calc(100dvh-var(--dash-nav-h,0px))] shrink-0 flex-col border-r border-border/30 bg-white/70 backdrop-blur-xl transition-[width] duration-300 ease-out md:flex ${
+        expanded ? "w-60" : "w-16"
+      }`}
+    >
+      <ul id="dashboard-nav-items" aria-label={t("menu")} className="flex flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden p-2">
+        {items.map((item) => {
+          const active = onDashboard && view === item.id;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => setView(item.id)}
+                aria-current={active ? "page" : undefined}
+                aria-label={expanded ? undefined : item.label}
+                title={expanded ? undefined : item.label}
+                className={`flex h-10 w-full items-center rounded-xl px-4 text-sm transition-colors cursor-pointer ${
+                  active
+                    ? "bg-primary/10 text-primary font-semibold"
+                    : "text-primary-dark/80 hover:bg-gray-100 hover:text-primary-dark"
+                }`}
+              >
+                <MenuIcon icon={item.icon} locked={item.locked} />
+                <MenuLabel expanded={expanded}>{item.label}</MenuLabel>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="border-t border-border/30 p-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-controls="dashboard-nav-items"
+          aria-label={expanded ? undefined : toggleLabel}
+          title={expanded ? undefined : toggleLabel}
+          className="flex h-10 w-full items-center rounded-xl px-4 text-sm text-foreground-muted/70 transition-colors hover:bg-gray-100 hover:text-primary-dark cursor-pointer"
+        >
+          <svg className={`h-4 w-4 shrink-0 transition-transform duration-300 ${expanded ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            {chevronsIcon}
+          </svg>
+          <MenuLabel expanded={expanded}>{toggleLabel}</MenuLabel>
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/* One row in the top bar. In sidebar mode it is still used on phones,
+   where a sidebar would take too much of the screen. */
+function TopMenu({ expanded, onToggle, className = "" }: { expanded: boolean; onToggle: () => void; className?: string }) {
+  const t = useTranslations("dashboard");
+  const { view } = useDashboardView();
+  const setView = useOpenView();
+  const onDashboard = usePathname() === "/dashboard";
+  const items = useMenuItems();
+  const toggleLabel = expanded ? t("collapseMenu") : t("expandMenu");
+
+  return (
+    <div className={`order-last flex w-full min-w-0 items-center gap-1 md:order-none md:w-auto md:flex-1 ${className}`}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls="dashboard-top-nav-items"
+        aria-label={toggleLabel}
+        title={toggleLabel}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-foreground-muted/60 transition-all hover:bg-gray-100 hover:text-primary-dark cursor-pointer"
+      >
+        <svg className={`h-5 w-5 transition-transform duration-300 ${expanded ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          {chevronsIcon}
+        </svg>
+      </button>
+
+      <ul
+        id="dashboard-top-nav-items"
+        aria-label={t("menu")}
+        className={`flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+          expanded ? "" : "justify-center"
+        }`}
+      >
+        {items.map((item) => {
+          const active = onDashboard && view === item.id;
+          return (
+            <li key={item.id} className="shrink-0">
+              <button
+                type="button"
+                onClick={() => setView(item.id)}
+                aria-current={active ? "page" : undefined}
+                aria-label={expanded ? undefined : item.label}
+                title={expanded ? undefined : item.label}
+                className={`flex h-9 items-center rounded-xl px-2.5 text-[13px] transition-colors cursor-pointer ${
+                  active
+                    ? "bg-primary/10 text-primary font-semibold"
+                    : "text-primary-dark/80 hover:bg-gray-100 hover:text-primary-dark"
+                }`}
+              >
+                <MenuIcon icon={item.icon} locked={item.locked} />
+                <MenuLabel expanded={expanded}>{item.label}</MenuLabel>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/* ─── Clinic avatar: shows the clinic, click lists the clinic's vets ─── */
+
+function ClinicBadge({ name }: { name: string }) {
+  const t = useTranslations("dashboard");
+  const tm = useTranslations("menu");
+  const setView = useOpenView();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const { data: staff, isLoading } = useStaff();
+  const { data: photos } = usePhotos();
+  const myId = getStoredSession()?.user.id;
+  const me = myId != null ? String(myId) : undefined;
+
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const avatar = (size: string) => (
+    <Avatar name={name} src={clinicPhotoUrl(photos)} className={`ring-2 ring-white shadow-sm ${size}`} />
+  );
 
   return (
     <div ref={ref} className="relative">
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="flex h-9 w-9 items-center justify-center rounded-xl text-foreground-muted/60 transition-all hover:bg-gray-100 hover:text-primary-dark cursor-pointer"
-        aria-label={t("menu")}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={name}
+        title={name}
+        className="flex items-center rounded-full transition-transform hover:scale-105 active:scale-95 cursor-pointer"
       >
-        <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-          <path fillRule="evenodd" d="M3 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 10a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 15a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clipRule="evenodd" />
-        </svg>
+        {avatar("h-10 w-10 text-sm")}
       </button>
 
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-56 rounded-2xl bg-white py-2 shadow-[0_8px_32px_rgba(0,0,0,0.12)] border border-border/20">
-          {items.map((item: { id: ViewId; label: string; icon: React.ReactNode }) => (
-            <button
-              key={item.id}
-              onClick={() => { setView(item.id); setOpen(false); }}
-              className={`flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors cursor-pointer ${
-                view === item.id
-                  ? "bg-primary/5 text-primary font-semibold"
-                  : "text-primary-dark hover:bg-gray-50"
-              }`}
-            >
-              {item.icon}
-              {item.label}
-            </button>
-          ))}
+        <div
+          role="dialog"
+          aria-label={name}
+          className="absolute left-0 top-12 z-50 w-72 rounded-2xl border border-border/20 bg-white p-4 shadow-[0_8px_32px_rgba(0,0,0,0.12)]"
+        >
+          <div className="flex items-center gap-3">
+            {avatar("h-12 w-12 text-base")}
+            <p className="min-w-0 text-sm font-bold leading-snug text-primary-dark">{name}</p>
+          </div>
+
+          {/* On a clinic computer the list switches vets by PIN; elsewhere it only lists them. */}
+          <div className="mt-4">
+            <PinQuickLogin
+              currentUserId={me}
+              photoFor={(id) => memberPhotoUrl(photos, id)}
+              title={t("clinicVets")}
+              fallback={
+                <>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground-muted/60">
+                  {t("clinicVets")}
+                </p>
+                {isLoading ? (
+                  <ul className="space-y-2">
+                    {[0, 1].map((i) => <li key={i} className="h-5 animate-pulse rounded bg-gray-100" />)}
+                  </ul>
+                ) : staff && staff.length > 0 ? (
+                  <ul className="max-h-64 space-y-1 overflow-y-auto">
+                    {staff.map((s) => (
+                      <li key={s.id} className="flex items-center gap-2 rounded-lg px-1 py-1 text-sm text-primary-dark">
+                        <Avatar name={s.first_name || "?"} src={memberPhotoUrl(photos, s.id)} tone="soft" className="h-7 w-7 text-xs" />
+                        <span className="truncate">{s.first_name || s.email}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-foreground-muted/60">{t("noClinicVets")}</p>
+                )}
+                </>
+              }
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => { setView("staff"); setOpen(false); }}
+            className="mt-3 w-full rounded-xl bg-primary/5 px-3 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/10 cursor-pointer"
+          >
+            {tm("staff")}
+          </button>
         </div>
       )}
     </div>
@@ -115,28 +373,47 @@ function NavMenuDropdown() {
 }
 
 /* ─── Nav Bar Content (needs context) ─── */
-function NavBar() {
+function NavBar({ menu }: { menu: React.ReactNode }) {
   const t = useTranslations("dashboard");
   const ta = useTranslations("admin");
   const pathname = usePathname();
-  const { setView } = useDashboardView();
+  const { resetHome, showView } = useDashboardView();
   const clinic = getClinicInfo();
   const clinicName = clinic?.companyName;
   const isAdmin = clinic?.groupId === "4";
+  const navRef = useRef<HTMLElement>(null);
+
+  // The sidebar sticks just below this bar, so it needs the bar's height,
+  // which changes when the phone menu row wraps under it.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => root.style.setProperty("--dash-nav-h", `${nav.offsetHeight}px`));
+    observer.observe(nav);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--dash-nav-h");
+    };
+  }, []);
 
   return (
-    <nav className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-2">
-        <div className="flex items-center gap-4">
-          {/* The logo goes back to the main page. On the dashboard the views
-              are not routes, so it switches to the home view itself. */}
+    <nav ref={navRef} className="sticky top-0 z-40 border-b border-border/30 bg-white/80 backdrop-blur-xl">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:px-6 md:flex-nowrap">
+        <div className="flex shrink-0 items-center gap-3">
+          {/* The logo goes back to a clean main page. On the dashboard the
+              views are not routes, so it resets the page itself: home view,
+              empty search, no open modals. */}
           <Link
             href="/dashboard"
             aria-label={t("home")}
             onClick={(e) => {
-              if (pathname !== "/dashboard") return;
+              if (pathname !== "/dashboard") {
+                showView("home");
+                return;
+              }
               e.preventDefault();
-              setView("home");
+              resetHome();
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             className="flex items-center gap-2 rounded-lg transition-opacity hover:opacity-70"
@@ -155,14 +432,14 @@ function NavBar() {
               {ta("title")}
             </span>
           ) : clinicName ? (
-            <span className="hidden sm:inline-flex items-center rounded-lg bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
-              {clinicName}
-            </span>
+            <ClinicBadge name={clinicName} />
           ) : null}
         </div>
 
-        <div className="flex items-center gap-3">
-          {!isAdmin && <NavMenuDropdown />}
+        {menu}
+
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          {!isAdmin && <AdminModePill />}
           <LocaleToggle />
           <button
             onClick={signOut}
@@ -176,6 +453,28 @@ function NavBar() {
   );
 }
 
+function DashboardShell({ children }: { children: React.ReactNode }) {
+  const isAdmin = getClinicInfo()?.groupId === "4";
+  const [layout] = useState(readMenuLayout);
+  const [expanded, toggle] = useMenuExpanded();
+  const { homeKey } = useDashboardView();
+  const showSide = !isAdmin && layout === "side";
+
+  return (
+    <div className="flex min-h-screen flex-col bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd]">
+      <NavBar
+        menu={isAdmin ? null : (
+          <TopMenu expanded={expanded} onToggle={toggle} className={showSide ? "md:hidden" : ""} />
+        )}
+      />
+      <div className="flex flex-1">
+        {showSide && <SideMenu expanded={expanded} onToggle={toggle} />}
+        <main key={homeKey} className="min-w-0 flex-1">{children}</main>
+      </div>
+    </div>
+  );
+}
+
 export default function DashboardLayout({
   children,
 }: {
@@ -184,10 +483,7 @@ export default function DashboardLayout({
   return (
     <PortalAccess>
       <DashboardViewProvider>
-        <div className="flex min-h-screen flex-col bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd]">
-          <NavBar />
-          <main className="flex-1">{children}</main>
-        </div>
+        <DashboardShell>{children}</DashboardShell>
       </DashboardViewProvider>
     </PortalAccess>
   );

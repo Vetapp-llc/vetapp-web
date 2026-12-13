@@ -5,18 +5,33 @@ import { useTranslations, useLocale } from "next-intl";
 import { usePets, useOwners, useClinicStats } from "@/lib/hooks/useClinicData";
 import type { PetListItem, Owner } from "@/lib/types/api";
 import { StatsTab } from "@/components/dashboard/StatsTab";
+import { TodayPatients } from "@/components/dashboard/TodayPatients";
+import { AdminGate } from "@/components/dashboard/AdminGate";
 import { AdminDashboard } from "@/components/dashboard/AdminDashboard";
 import { localizeSpeciesValue, localizeSex } from "@/lib/utils/localize";
 import { getStoredSession, getClinicInfo } from "@/lib/utils/session";
 import { Pagination } from "@/components/dashboard/Pagination";
-import { PetDetailModal } from "@/components/dashboard/PetDetailModal";
-import { OwnerDetailModal } from "@/components/dashboard/OwnerDetailModal";
 import { useDashboardView } from "@/lib/context/DashboardViewContext";
+import { useRouter } from "@/i18n/navigation";
+import { ownerHref, petHref } from "@/lib/utils/routes";
 import { useBackClose } from "@/lib/hooks/useBackClose";
 import type { ViewId } from "@/lib/context/DashboardViewContext";
 import breedsData from "@/lib/data/breeds.json";
 import { ShopView, PricesView, StaffView, AppointmentsView, PromoView, AccountView } from "@/components/dashboard/views/ClinicViews";
 import { apiRequest } from "@/lib/api/request";
+
+/** The owner's pet names under the owner, so the animal is recognisable in results. */
+function OwnerPetNames({ names }: { names?: string[] }) {
+  if (!names || names.length === 0) return null;
+  const shown = names.slice(0, 4);
+  return (
+    <p className="mt-0.5 flex min-w-0 items-center gap-1 text-xs font-semibold text-primary">
+      <span aria-hidden="true">🐾</span>
+      <span className="truncate">{shown.join(", ")}</span>
+      {names.length > shown.length && <span className="shrink-0 text-foreground-muted/50">+{names.length - shown.length}</span>}
+    </p>
+  );
+}
 
 /* ═══════════════════════════════════════════════════════
    ─── TAB: PETS (real data) ───
@@ -194,6 +209,7 @@ function OwnersTab({ onViewOwner }: { onViewOwner: (personalId: string) => void 
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-primary-dark">{owner.name}</p>
+                    <OwnerPetNames names={owner.petNames} />
                     <p className="text-xs text-foreground-muted/50 truncate">
                       {owner.phone ? `${owner.phone}` : ""}
                       {owner.email ? ` · ${owner.email}` : ""}
@@ -216,13 +232,19 @@ function OwnersTab({ onViewOwner }: { onViewOwner: (personalId: string) => void 
 /* ═══════════════════════════════════════════════════════
    ─── TAB: SEARCH (ID search — home view) ───
    ═══════════════════════════════════════════════════════ */
-function SearchTab({ onViewOwner, onAdd }: { onViewOwner: (personalId: string) => void; onAdd: (prefillId?: string) => void }) {
+function SearchTab({ onViewOwner, onViewPet, onAdd }: { onViewOwner: (personalId: string) => void; onViewPet: (id: string) => void; onAdd: (prefillId?: string) => void }) {
   const t = useTranslations("dashboard");
   const tc = useTranslations("clinic");
 
-  const [query, setQuery] = useState("");
-  const [activeSearch, setActiveSearch] = useState("");
-  const [searched, setSearched] = useState(false);
+  // The term survives a trip to a pet or owner page and back.
+  const { homeSearch, setHomeSearch } = useDashboardView();
+  const [query, setQueryState] = useState(homeSearch);
+  const [activeSearch, setActiveSearch] = useState(homeSearch.trim().length >= 2 ? homeSearch.trim() : "");
+  const [searched, setSearched] = useState(homeSearch.trim().length >= 2);
+  const setQuery = (v: string) => {
+    setQueryState(v);
+    setHomeSearch(v);
+  };
 
   const doSearch = useCallback(() => {
     if (!query.trim()) return;
@@ -230,7 +252,30 @@ function SearchTab({ onViewOwner, onAdd }: { onViewOwner: (personalId: string) =
     setSearched(true);
   }, [query]);
 
-  const { data, isLoading, isFetching } = useOwners(1, 50, activeSearch);
+  // Emptying the box clears the results and brings the day list back.
+  const onQueryChange = (value: string) => {
+    setQuery(value);
+    if (!value.trim()) {
+      setActiveSearch("");
+      setSearched(false);
+    }
+  };
+
+  // Search as you type: a short pause after the last key runs it, so the
+  // button is only needed to skip the wait.
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length < 2) return;
+    const timer = setTimeout(() => {
+      setActiveSearch(term);
+      setSearched(true);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // No request until there is something to look for. While a new term
+  // loads, the previous results stay on screen, dimmed.
+  const { data, isLoading, isFetching } = useOwners(1, 50, activeSearch, !!activeSearch);
 
   return (
     <div>
@@ -249,7 +294,7 @@ function SearchTab({ onViewOwner, onAdd }: { onViewOwner: (personalId: string) =
                 <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
               </svg>
               <input
-                type="text" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doSearch()}
+                type="text" value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doSearch()}
                 placeholder={t("searchPlaceholder")}
                 className="w-full rounded-2xl border border-border/40 bg-white pl-11 pr-4 py-3.5 text-sm text-primary-dark shadow-[0_2px_12px_rgba(0,0,0,0.04)] outline-none transition-all placeholder:text-foreground-muted/40 focus:border-primary focus:shadow-[0_4px_24px_rgba(4,114,216,0.12)] focus:ring-2 focus:ring-primary/20"
               />
@@ -267,7 +312,7 @@ function SearchTab({ onViewOwner, onAdd }: { onViewOwner: (personalId: string) =
       </div>
 
       {/* Loading */}
-      {searched && (isLoading || isFetching) && (
+      {searched && isLoading && (
         <div className="space-y-2">
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="animate-pulse rounded-xl bg-white p-4">
@@ -284,8 +329,8 @@ function SearchTab({ onViewOwner, onAdd }: { onViewOwner: (personalId: string) =
       )}
 
       {/* Results */}
-      {searched && !isFetching && data && data.data.length > 0 && (
-        <div className="animate-results-in">
+      {searched && data && data.data.length > 0 && (
+        <div className={`animate-results-in transition-opacity ${isFetching ? "opacity-60" : ""}`}>
           <p className="mb-3 text-xs text-foreground-muted/50">
             {tc("totalResults", { count: data.total })}
           </p>
@@ -305,6 +350,7 @@ function SearchTab({ onViewOwner, onAdd }: { onViewOwner: (personalId: string) =
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-primary-dark">{owner.name}</p>
+                    <OwnerPetNames names={owner.petNames} />
                     <p className="text-xs text-foreground-muted/50 truncate">
                       {owner.personalId}
                       {owner.phone ? ` · ${owner.phone}` : ""}
@@ -341,112 +387,45 @@ function SearchTab({ onViewOwner, onAdd }: { onViewOwner: (personalId: string) =
           </div>
         </div>
       )}
+
+      {/* Who the clinic saw that day; hidden while search results are shown */}
+      {!searched && <TodayPatients onViewPet={onViewPet} onViewOwner={onViewOwner} />}
     </div>
   );
 }
 
 /* ═══════════════════════════════════════════════════════
-   ─── WIDE SEARCH TAB ───
+   ─── TAB: PETS & OWNERS (one menu item, two sub-tabs) ───
    ═══════════════════════════════════════════════════════ */
-function WideSearchTab({ onViewOwner }: { onViewOwner: (personalId: string) => void }) {
-  const t = useTranslations("dashboard");
-  const tc = useTranslations("clinic");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const { data, isLoading, isFetching } = useOwners(1, 50, debouncedSearch);
-  // Hide stale results while debounce or fetch is in progress
-  const isSearching = search !== debouncedSearch || isFetching;
-  const showResults = debouncedSearch && !isSearching && data;
+function PatientsTab({ onViewPet, onViewOwner }: { onViewPet: (id: string) => void; onViewOwner: (personalId: string) => void }) {
+  const t = useTranslations("clinic");
+  const [tab, setTab] = useState<"pets" | "owners">("pets");
+  const tabs = [
+    { id: "pets" as const, label: t("petsTab") },
+    { id: "owners" as const, label: t("ownersTab") },
+  ];
 
   return (
     <div>
-      <div className="mb-5">
-        <div className="relative">
-          <svg className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-muted/40" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
-          </svg>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("wideSearchPlaceholder")}
-            className="w-full rounded-2xl border border-border/40 bg-white pl-11 pr-4 py-3.5 text-sm text-primary-dark shadow-[0_2px_12px_rgba(0,0,0,0.04)] outline-none transition-all placeholder:text-foreground-muted/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
-          />
-        </div>
+      <div role="tablist" aria-label={t("patientsTab")} className="mb-5 inline-flex rounded-xl bg-gray-100 p-1">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={`rounded-lg px-4 py-1.5 text-sm transition-all cursor-pointer ${
+              tab === item.id
+                ? "bg-white font-semibold text-primary shadow-sm"
+                : "text-foreground-muted hover:text-primary-dark"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
-
-      {((isLoading && debouncedSearch) || (search && isSearching)) && (
-        <div className="space-y-2">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="animate-pulse rounded-xl bg-white p-4">
-              <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-xl bg-gray-100" />
-                <div className="flex-1 space-y-2">
-                  <div className="h-4 w-32 rounded bg-gray-100" />
-                  <div className="h-3 w-48 rounded bg-gray-100" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {showResults && data.data.length > 0 && (
-        <>
-          <p className="mb-3 text-xs text-foreground-muted/50">
-            {tc("totalResults", { count: data.total })}
-          </p>
-          <div className="space-y-2">
-            {data.data.map((owner: Owner) => (
-              <button
-                key={owner.personalId}
-                onClick={() => onViewOwner(owner.personalId)}
-                className="group w-full rounded-xl bg-white p-4 text-left shadow-[0_1px_4px_rgba(0,0,0,0.04)] transition-all hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)] cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-white">
-                    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
-                      <circle cx="12" cy="7" r="4" />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-primary-dark">{owner.name}</p>
-                    <p className="text-xs text-foreground-muted/50 truncate">
-                      {owner.personalId}
-                      {owner.phone ? ` · ${owner.phone}` : ""}
-                      {owner.email ? ` · ${owner.email}` : ""}
-                    </p>
-                  </div>
-                  <span className="rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
-                    {owner.petCount} {owner.petCount === 1 ? tc("pet") : tc("petsPlural")}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {showResults && data.data.length === 0 && (
-        <div className="mx-auto max-w-md text-center">
-          <div className="rounded-2xl bg-white p-8 shadow-[0_4px_24px_rgba(0,0,0,0.05)]">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-50 text-orange-400">
-              <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /><path d="M8 11h6" /></svg>
-            </div>
-            <h3 className="text-lg font-bold text-primary-dark">{t("notFound")}</h3>
-            <p className="mt-1.5 text-sm text-foreground-muted/60">{t("notFoundDesc")}</p>
-          </div>
-        </div>
-      )}
+      {tab === "pets" ? <PetsTab onViewPet={onViewPet} /> : <OwnersTab onViewOwner={onViewOwner} />}
     </div>
   );
 }
@@ -839,27 +818,10 @@ export default function DashboardPage() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addPrefillId, setAddPrefillId] = useState<string | undefined>();
 
-  // Pet detail modal
-  const [petModalId, setPetModalId] = useState<string | null>(null);
-  const [petOwnerProof, setPetOwnerProof] = useState<string | undefined>();
-  const [petModalOpen, setPetModalOpen] = useState(false);
-
-  // Owner detail modal
-  const [ownerModalId, setOwnerModalId] = useState<string | null>(null);
-  const [ownerModalOpen, setOwnerModalOpen] = useState(false);
-
-  const openPetModal = (id: string, ownerProof?: string) => {
-    setPetOwnerProof(ownerProof);
-    setOwnerModalOpen(false);
-    setPetModalId(id);
-    setPetModalOpen(true);
-  };
-
-  const openOwnerModal = (personalId: string) => {
-    setPetModalOpen(false);
-    setOwnerModalId(personalId);
-    setOwnerModalOpen(true);
-  };
+  // Pets and owners open as their own pages.
+  const router = useRouter();
+  const openPetModal = (id: string, ownerProof?: string) => router.push(petHref(id, ownerProof));
+  const openOwnerModal = (personalId: string) => router.push(ownerHref(personalId));
 
   const goHome = () => setView("home");
 
@@ -883,33 +845,18 @@ export default function DashboardPage() {
       {view !== "home" && <BackButton onClick={goHome} />}
 
       {/* View Content */}
-      {view === "home" && <SearchTab onViewOwner={openOwnerModal} onAdd={openAddModal} />}
-      {view === "stats" && <StatsTab />}
-      {view === "pets" && <PetsTab onViewPet={openPetModal} />}
-      {view === "owners" && <OwnersTab onViewOwner={openOwnerModal} />}
-      {view === "wideSearch" && <WideSearchTab onViewOwner={openOwnerModal} />}
+      {view === "home" && <SearchTab onViewOwner={openOwnerModal} onViewPet={openPetModal} onAdd={openAddModal} />}
+      {view === "stats" && <AdminGate><StatsTab /></AdminGate>}
+      {view === "patients" && <PatientsTab onViewPet={openPetModal} onViewOwner={openOwnerModal} />}
       {view === "shop" && <ShopView />}
-      {view === "prices" && <PricesView />}
+      {view === "prices" && <AdminGate><PricesView /></AdminGate>}
       {view === "staff" && <StaffView />}
       {view === "appointments" && <AppointmentsView />}
-      {view === "promo" && <PromoView />}
+      {view === "promo" && <AdminGate><PromoView /></AdminGate>}
       {view === "account" && <AccountView />}
 
       {/* Modals */}
       <AddOwnerPetModal open={addModalOpen} onClose={() => setAddModalOpen(false)} onCreated={openPetModal} prefillId={addPrefillId} />
-      <PetDetailModal
-        open={petModalOpen}
-        petId={petModalId}
-        ownerProof={petOwnerProof}
-        onClose={() => setPetModalOpen(false)}
-        onViewOwner={openOwnerModal}
-      />
-      <OwnerDetailModal
-        open={ownerModalOpen}
-        personalId={ownerModalId}
-        onClose={() => setOwnerModalOpen(false)}
-        onViewPet={openPetModal}
-      />
     </div>
   );
 }

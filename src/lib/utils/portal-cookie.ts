@@ -28,6 +28,15 @@ export function setPortalCookie(response: NextResponse, token: string, expiresAt
   });
 }
 
+/** Marks this browser as a clinic computer, where vets can switch in with a PIN. */
+export const DEVICE_COOKIE = "vetapp-device";
+
+export function setDeviceCookie(response: NextResponse, token: string, expiresAt: number) {
+  response.cookies.set(DEVICE_COOKIE, token, {
+    httpOnly: true, secure, sameSite: "strict", path: "/api/auth", expires: new Date(expiresAt),
+  });
+}
+
 export function isSameOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
   return origin ? origin === request.nextUrl.origin : request.headers.get("sec-fetch-site") === "same-origin";

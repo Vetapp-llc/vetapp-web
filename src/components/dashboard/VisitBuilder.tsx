@@ -13,8 +13,8 @@ import {
 import { DRAFT_STORAGE_PREFIX, getStoredSession } from "@/lib/utils/session";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { localizeProcedureType, speciesEmoji, speciesKey } from "@/lib/utils/localize";
-import { useBackClose } from "@/lib/hooks/useBackClose";
 import { FiscalCheckout, useRegister } from "./FiscalCheckout";
+import { DiscountPayment, EMPTY_SPLIT, paymentFields, type PayMethod, type Split } from "./DiscountPayment";
 import { PrintableDocument } from "@/components/ui/printable-document";
 import type { PriceResponse } from "@/lib/types/api";
 import { ProcedureFieldInputs, missingFields as missingFor, withDependents } from "./ProcedureFieldInputs";
@@ -61,7 +61,8 @@ interface ReceiptData {
   discountPercent: number;
   discountAmount: number;
   total: number;
-  method: "cash" | "card";
+  method: PayMethod;
+  split?: { cash: number; card: number } | null;
 }
 
 /* ─── Helpers ─── */
@@ -241,12 +242,14 @@ interface VisitBuilderProps {
   ownerPersonalId: string;
   ownerName: string;
   ownerPhone: string;
+  /** The clinic's standing discount for this owner (owner card), in %. */
+  defaultDiscount?: number;
   onClose: () => void;
   onSuccess: () => void;
 }
 
 export function VisitBuilder({
-  petId, petName, species, ownerPersonalId, ownerName, ownerPhone, onClose, onSuccess,
+  petId, petName, species, ownerPersonalId, ownerName, ownerPhone, defaultDiscount = 0, onClose, onSuccess,
 }: VisitBuilderProps) {
   const t = useTranslations("visit");
   const tf = useTranslations("fiscal");
@@ -274,10 +277,6 @@ export function VisitBuilder({
   });
 
   const [step, setStep] = useState<Step>("build");
-  // Back closes the builder; on the payment step it first returns to the
-  // procedure list, like the step's own "back" link.
-  useBackClose(true, onClose);
-  useBackClose(step === "pay" && !fiscal, () => setStep("build"));
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -285,8 +284,9 @@ export function VisitBuilder({
 
   const [submitting, setSubmitting] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [discountPercent, setDiscountPercent] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
+  const [discountPercent, setDiscountPercent] = useState(defaultDiscount);
+  const [paymentMethod, setPaymentMethod] = useState<PayMethod>("cash");
+  const [split, setSplit] = useState<Split>(EMPTY_SPLIT);
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
   const [undoItem, setUndoItem] = useState<{ proc: ProcedureEntry; timer: ReturnType<typeof setTimeout> } | null>(null);
   const [draftAvailable, setDraftAvailable] = useState(false);
@@ -328,11 +328,6 @@ export function VisitBuilder({
     saveTimerRef.current = setTimeout(() => saveDraft(visitData), 1000);
     return () => clearTimeout(saveTimerRef.current);
   }, [visitData, step, draftAvailable]);
-
-  useEffect(() => {
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
-  }, []);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -472,15 +467,16 @@ export function VisitBuilder({
       await saveDraft({ ...visitData, procedures: visitData.procedures.map((p, i) => ({ ...p, serverId: ids[i] })) });
       queryClient.invalidateQueries({ queryKey: ["pet-procedures", petId] });
     }
-    if (failed === 0 && !fiscal) {
+    const fields = paymentFields(paymentMethod, total, split);
+    if (failed === 0 && !fiscal && fields) {
       try {
         await apiRequest(
           "POST",
           "/payments/record",
-          { uuid: petId, date: visitData.date, method: paymentMethod, amount: money(total), procedure_ids: ids },
+          { uuid: petId, date: visitData.date, ...fields.body, procedure_ids: ids },
           // Same visit, same payment → same key (a lost response is replayed);
-          // a changed method or amount is a different payment, not a replay.
-          { "Idempotency-Key": `pay-${visitData.visitKey}-${paymentMethod}-${money(total)}` },
+          // a changed method, amount or split is a different payment, not a replay.
+          { "Idempotency-Key": `pay-${visitData.visitKey}-${fields.key}` },
         );
         setReceiptData({
           petName,
@@ -495,7 +491,8 @@ export function VisitBuilder({
           discountPercent,
           discountAmount,
           total,
-          method: paymentMethod,
+          method: fields.method,
+          split: fields.parts,
         });
         clearDraft(petId);
         queryClient.invalidateQueries({ queryKey: ["clinic-pet", petId] });
@@ -516,158 +513,174 @@ export function VisitBuilder({
 
   const savedCount = visitData.procedures.filter((p) => p.serverId).length;
   const errorCount = visitData.procedures.filter((p) => p.error && !p.serverId).length;
-  const input = "mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary";
+  const input = "mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary";
   const label = "text-[0.625rem] font-semibold uppercase tracking-wider text-foreground-muted/50";
 
   /* ─── Render ─── */
 
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-primary-dark/30 backdrop-blur-sm animate-fade-in" onClick={step === "build" && !anySaved ? onClose : undefined} />
-      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-[0_24px_64px_rgba(0,0,0,0.12)] animate-modal-in overflow-hidden">
+  const card = "rounded-2xl border border-gray-100 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]";
+  const area = "mt-1 w-full resize-y rounded-xl border border-gray-200 bg-gray-50/40 px-3 py-2.5 text-sm leading-relaxed focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary";
 
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-primary/5 to-transparent shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-lg">{speciesEmoji(species)}</div>
-            <div>
-              <h2 className="text-lg font-bold text-primary-dark">{petName}</h2>
-              <p className="text-xs text-foreground-muted/60">{ownerName}</p>
-            </div>
+  return (
+    <div className="space-y-4 pb-24">
+      {draftAvailable && step === "build" && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <span className="text-sm text-amber-800">{t("draftRestore")}</span>
+          <div className="ml-auto flex gap-2">
+            <button onClick={restoreDraft} className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer">{t("restore")}</button>
+            <button onClick={discardDraft} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 cursor-pointer">{t("discard")}</button>
           </div>
-          <button onClick={onClose} aria-label={t("close")} className="flex h-8 w-8 items-center justify-center rounded-xl bg-gray-100 text-foreground-muted hover:bg-gray-200 transition-colors cursor-pointer">
-            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-              <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-            </svg>
+        </div>
+      )}
+
+      {submitting && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3">
+          <p className="text-sm text-blue-800">{t("saving")} ({savedCount}/{visitData.procedures.length})</p>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-blue-100">
+            <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${(savedCount / Math.max(1, visitData.procedures.length)) * 100}%` }} />
+          </div>
+        </div>
+      )}
+
+      {!submitting && step === "pay" && (errorCount > 0 || paymentError) && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
+          <p className="text-sm text-red-800">
+            {errorCount > 0
+              ? t("partialError", { success: savedCount, total: visitData.procedures.length })
+              : `${t("paymentFailed")}: ${paymentError}`}
+          </p>
+          {visitData.procedures.filter((p) => p.error && !p.serverId).map((p) => (
+            <p key={p.clientId} className="mt-1 text-xs text-red-700">{localizeProcedureType(p.tpname, locale)}: {p.error}</p>
+          ))}
+          <button onClick={submitVisit} className="mt-2 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer">
+            {t("retry")}
           </button>
         </div>
+      )}
 
-        <div className="flex-1 overflow-y-auto">
-          {draftAvailable && step === "build" && (
-            <div className="mx-6 mt-4 flex items-center gap-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3">
-              <span className="text-sm text-amber-800">{t("draftRestore")}</span>
-              <div className="ml-auto flex gap-2">
-                <button onClick={restoreDraft} className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-medium text-white hover:bg-amber-700 cursor-pointer">{t("restore")}</button>
-                <button onClick={discardDraft} className="rounded-lg bg-white border border-amber-300 px-3 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 cursor-pointer">{t("discard")}</button>
+      {/* Step 1: the visit */}
+      {step === "build" && (
+        <>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {/* Patient, vet, date */}
+            <section className={card}>
+              <div className="flex flex-col items-center text-center">
+                <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-primary/[0.07] text-4xl ring-1 ring-primary/10">{speciesEmoji(species)}</div>
+                <p className="mt-3 text-lg font-bold text-primary-dark">{petName}</p>
+                {ownerName && (
+                  <p className="mt-2 w-full rounded-xl bg-primary/[0.06] px-3 py-2 text-sm font-semibold text-primary-dark">
+                    {ownerName}
+                  </p>
+                )}
+                {ownerPhone && (
+                  <a href={`tel:${ownerPhone.replace(/[^\d+]/g, "")}`} className="mt-2 text-sm font-semibold text-primary hover:underline">{ownerPhone}</a>
+                )}
               </div>
-            </div>
-          )}
-
-          {submitting && (
-            <div className="mx-6 mt-4 rounded-xl bg-blue-50 border border-blue-200 px-4 py-3">
-              <p className="text-sm text-blue-800">{t("saving")} ({savedCount}/{visitData.procedures.length})</p>
-              <div className="mt-2 h-1.5 rounded-full bg-blue-100 overflow-hidden">
-                <div className="h-full bg-blue-500 rounded-full transition-all" style={{ width: `${(savedCount / Math.max(1, visitData.procedures.length)) * 100}%` }} />
-              </div>
-            </div>
-          )}
-
-          {!submitting && step === "pay" && (errorCount > 0 || paymentError) && (
-            <div className="mx-6 mt-4 rounded-xl bg-red-50 border border-red-200 px-4 py-3">
-              <p className="text-sm text-red-800">
-                {errorCount > 0
-                  ? t("partialError", { success: savedCount, total: visitData.procedures.length })
-                  : `${t("paymentFailed")}: ${paymentError}`}
-              </p>
-              {visitData.procedures.filter((p) => p.error && !p.serverId).map((p) => (
-                <p key={p.clientId} className="mt-1 text-xs text-red-700">{localizeProcedureType(p.tpname, locale)}: {p.error}</p>
-              ))}
-              <button onClick={submitVisit} className="mt-2 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 cursor-pointer">
-                {t("retry")}
-              </button>
-            </div>
-          )}
-
-          {/* Step 1: Build */}
-          {step === "build" && (
-            <div className="px-6 py-4 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="mt-5 space-y-3">
+                <div>
+                  <label className={label}>{t("vet")}</label>
+                  <select value={visitData.vetId} onChange={(e) => setVisitData((p) => ({ ...p, vetId: e.target.value }))} className={`${input} bg-white`}>
+                    <option value="">{t("vetMe")}</option>
+                    {(staffList ?? []).map((s) => (
+                      <option key={s.id} value={String(s.id)}>{s.first_name}</option>
+                    ))}
+                  </select>
+                </div>
                 <div>
                   <label className={label}>{t("date")}</label>
                   <input type="date" value={visitData.date} max={todayGeorgia()} onChange={(e) => setVisitData((p) => ({ ...p, date: e.target.value }))} className={input} />
                 </div>
-                <div>
-                  <label className={label}>{t("anamnesis")}</label>
-                  <input type="text" value={visitData.anam} onChange={(e) => setVisitData((p) => ({ ...p, anam: e.target.value }))} placeholder={t("anamnesisPlaceholder")} className={input} />
-                </div>
-                <div>
-                  <label className={label}>{t("diagnosis")}</label>
-                  <input type="text" value={visitData.diagn} onChange={(e) => setVisitData((p) => ({ ...p, diagn: e.target.value }))} placeholder={t("diagnosisPlaceholder")} className={input} />
-                </div>
-                <div>
-                  <label className={label}>{t("vetNotes")}</label>
-                  <input type="text" value={visitData.koment} onChange={(e) => setVisitData((p) => ({ ...p, koment: e.target.value }))} placeholder={t("vetNotesPlaceholder")} className={input} />
-                </div>
-                {staffList && staffList.length > 0 && (
-                  <div>
-                    <label className={label}>{t("vet")}</label>
-                    <select value={visitData.vetId} onChange={(e) => setVisitData((p) => ({ ...p, vetId: e.target.value }))} className={`${input} bg-white`}>
-                      <option value="">{t("vetMe")}</option>
-                      {staffList.map((s) => (
-                        <option key={s.id} value={String(s.id)}>{s.first_name}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+              </div>
+            </section>
+
+            {/* Anamnesis and diagnosis */}
+            <section className={`${card} flex flex-col gap-4`}>
+              <div>
+                <label className={label}>{t("anamnesis")}</label>
+                <textarea rows={5} value={visitData.anam} onChange={(e) => setVisitData((p) => ({ ...p, anam: e.target.value }))} placeholder={t("anamnesisPlaceholder")} className={area} />
+              </div>
+              <div>
+                <label className={label}>{t("diagnosis")}</label>
+                <textarea rows={4} value={visitData.diagn} onChange={(e) => setVisitData((p) => ({ ...p, diagn: e.target.value }))} placeholder={t("diagnosisPlaceholder")} className={area} />
+              </div>
+            </section>
+
+            {/* Recommendations */}
+            <section className={`${card} flex flex-col`}>
+              <label className={label}>{t("vetNotes")}</label>
+              <textarea rows={11} value={visitData.koment} onChange={(e) => setVisitData((p) => ({ ...p, koment: e.target.value }))} placeholder={t("vetNotesPlaceholder")} className={`${area} flex-1`} />
+              <p className="mt-2 text-[11px] leading-snug text-foreground-muted/60">{t("sharedNotesHint")}</p>
+            </section>
+          </div>
+
+          {/* Procedures */}
+          <section className={card}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-primary-dark">{t("proceduresTitle")}</h3>
+              {visitData.procedures.length > 0 && (
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">{visitData.procedures.length}</span>
+              )}
+            </div>
+
+            <div ref={dropdownRef} className="relative">
+              <div className="relative">
+                <svg className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-muted/40" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd" />
+                </svg>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true); }}
+                  onFocus={() => setSearchOpen(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && filteredForms.length > 0) addProcedure(filteredForms[0]);
+                    if (e.key === "Escape") setSearchOpen(false);
+                  }}
+                  placeholder={t("addProcedure")}
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/40 py-2.5 pl-10 pr-3 text-sm focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
+                />
               </div>
 
-              <p className="text-xs text-foreground-muted/60">{t("sharedNotesHint")}</p>
-
-              <div className="border-t border-gray-100 pt-4" />
-
-              <div ref={dropdownRef} className="relative">
-                <div className="relative">
-                  <svg className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-foreground-muted/40" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd" />
-                  </svg>
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true); }}
-                    onFocus={() => setSearchOpen(true)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && filteredForms.length > 0) addProcedure(filteredForms[0]);
-                      if (e.key === "Escape") setSearchOpen(false);
-                    }}
-                    placeholder={t("addProcedure")}
-                    className="w-full rounded-lg border border-gray-200 pl-9 pr-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  />
-                </div>
-
-                {availableForms.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {availableForms.map((f) => (
-                      <button key={f.tp} onClick={() => addProcedure(f)} className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-foreground-muted hover:bg-gray-100 hover:border-gray-300 transition-colors cursor-pointer">
-                        {localizeProcedureType(f.name, locale)}
+              {searchOpen && (
+                <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg">
+                  {formsLoading ? (
+                    <div className="px-4 py-3 text-sm text-foreground-muted/50">{t("loading")}</div>
+                  ) : filteredForms.length === 0 ? (
+                    <div className="px-4 py-3 text-sm text-foreground-muted/50">{t("noResults")}</div>
+                  ) : (
+                    filteredForms.map((f) => (
+                      <button key={f.tp} onClick={() => addProcedure(f)} className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm transition-colors hover:bg-primary/[0.04] cursor-pointer">
+                        <span className="font-medium text-primary-dark">{localizeProcedureType(f.name, locale)}</span>
+                        <span className="text-xs text-foreground-muted/50">{matchPrice(f.name, prices ?? []) ? `${matchPrice(f.name, prices ?? [])} ${currency}` : ""}</span>
                       </button>
-                    ))}
-                  </div>
-                )}
-
-                {searchOpen && (
-                  <div className="absolute top-full left-0 right-0 z-20 mt-1 max-h-48 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg">
-                    {formsLoading ? (
-                      <div className="px-4 py-3 text-sm text-foreground-muted/50">{t("loading")}</div>
-                    ) : filteredForms.length === 0 ? (
-                      <div className="px-4 py-3 text-sm text-foreground-muted/50">{t("noResults")}</div>
-                    ) : (
-                      filteredForms.map((f) => (
-                        <button key={f.tp} onClick={() => addProcedure(f)} className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm hover:bg-gray-50 transition-colors cursor-pointer">
-                          <span className="font-medium text-primary-dark">{localizeProcedureType(f.name, locale)}</span>
-                          <span className="text-xs text-foreground-muted/40">{f.name !== localizeProcedureType(f.name, locale) ? f.name : ""}</span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {visitData.procedures.length === 0 ? (
-                <div className="rounded-xl border-2 border-dashed border-gray-200 py-10 text-center">
-                  <p className="text-sm text-foreground-muted/50">{t("noProceduresYet")}</p>
+                    ))
+                  )}
                 </div>
-              ) : (
-                <div className="space-y-2">
+              )}
+
+              {availableForms.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {availableForms.map((f) => (
+                    <button key={f.tp} onClick={() => addProcedure(f)} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-foreground-muted transition-colors hover:border-primary/40 hover:bg-primary/[0.04] hover:text-primary cursor-pointer">
+                      + {localizeProcedureType(f.name, locale)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {visitData.procedures.length === 0 ? (
+              <div className="mt-4 rounded-xl border-2 border-dashed border-gray-200 py-10 text-center">
+                <p className="text-sm text-foreground-muted/60">{t("noProceduresYet")}</p>
+              </div>
+            ) : (
+              <div className="mt-4 overflow-hidden rounded-xl border border-gray-100">
+                <div className="hidden grid-cols-[1fr_9rem_2.5rem] gap-3 bg-gray-50 px-4 py-2 text-[0.6875rem] font-bold uppercase tracking-wider text-foreground-muted/60 sm:grid">
+                  <span>{t("procedureName")}</span>
+                  <span className="text-right">{t("price")}</span>
+                  <span />
+                </div>
+                <div className="divide-y divide-gray-100">
                   {visitData.procedures.map((proc) => (
                     <ProcedureCard
                       key={proc.clientId}
@@ -685,134 +698,120 @@ export function VisitBuilder({
                     />
                   ))}
                 </div>
-              )}
+              </div>
+            )}
+          </section>
 
-              {undoItem && (
-                <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] flex items-center gap-3 rounded-xl bg-gray-900 px-4 py-3 text-white shadow-lg animate-fade-in">
-                  <span className="text-sm">{t("procedureRemoved")}</span>
-                  <button onClick={undoRemove} className="rounded-lg bg-white/20 px-3 py-1 text-xs font-medium hover:bg-white/30 cursor-pointer">{t("undo")}</button>
-                </div>
-              )}
+          {undoItem && (
+            <div className="fixed bottom-24 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-xl bg-gray-900 px-4 py-3 text-white shadow-lg animate-fade-in">
+              <span className="text-sm">{t("procedureRemoved")}</span>
+              <button onClick={undoRemove} className="rounded-lg bg-white/20 px-3 py-1 text-xs font-medium hover:bg-white/30 cursor-pointer">{t("undo")}</button>
             </div>
           )}
 
-          {/* Step 2: Payment */}
-          {step === "pay" && register.isError && <p role="alert" className="p-4 text-sm text-red-700">{tf("unavailable")}</p>}
-          {step === "pay" && fiscal && !submitting && (
-            <div className="px-6 py-4">
-              {savedCount === visitData.procedures.length ? (
-                <FiscalCheckout petId={petId}
-                  items={visitData.procedures.map((p) => ({ id: p.serverId!, tp: p.tp, price: p.price }))}
-                  onDone={() => {
-                    clearTimeout(saveTimerRef.current);
-                    clearDraft(petId);
-                    queryClient.invalidateQueries({ queryKey: ["pet-procedures", petId] });
-                    handleDone();
-                  }}
-                />
-              ) : !errorCount && <button onClick={submitVisit} className="text-sm font-semibold text-primary">{tf("save")}</button>}
-            </div>
-          )}
-          {step === "pay" && fiscal === false && (
-            <div className="px-6 py-4 space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-primary-dark uppercase tracking-wider">{t("payment")}</h3>
-                {!anySaved && (
-                  <button onClick={() => setStep("build")} className="flex items-center gap-1 text-xs text-foreground-muted hover:text-primary-dark cursor-pointer">
-                    <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                      <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
-                    </svg>
-                    {t("back")}
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                {visitData.procedures.map((proc) => (
-                  <div key={proc.clientId} className="flex items-center justify-between py-1.5">
-                    <span className="text-sm text-primary-dark">
-                      {proc.serverId ? "✓ " : ""}
-                      {localizeProcedureType(proc.tpname, locale)}
-                      {proc.values.vac ? <span className="text-foreground-muted/50 ml-1">— {proc.values.vac}</span> : null}
-                    </span>
-                    <span className="text-sm font-semibold text-primary-dark">{parsePrice(proc.price)} ₾</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="border-t border-gray-100 pt-3 flex justify-between">
-                <span className="text-sm text-foreground-muted/60">{t("subtotal")}</span>
-                <span className="text-sm font-semibold">{subtotal} ₾</span>
-              </div>
-
+          {/* Totals and next step */}
+          <div className="sticky bottom-4 z-30">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-gray-100 bg-white/95 px-5 py-4 shadow-[0_12px_32px_rgba(15,23,42,0.12)] backdrop-blur">
               <div>
-                <label className={label}>{t("discount")}</label>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {[0, 10, 15, 20, 50, 100].map((pct) => (
-                    <button key={pct} onClick={() => setDiscountPercent(pct)} className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${discountPercent === pct ? "bg-primary text-white" : "bg-gray-100 text-foreground-muted hover:bg-gray-200"}`}>
-                      {pct === 0 ? t("noDiscount") : `${pct}%`}
-                    </button>
-                  ))}
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number" min="0" max="100"
-                      value={![0, 10, 15, 20, 50, 100].includes(discountPercent) ? discountPercent : ""}
-                      onChange={(e) => setDiscountPercent(Math.max(0, Math.min(100, parseInt(e.target.value) || 0)))}
-                      placeholder={t("customPercent")}
-                      className="w-16 rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-center focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                    <span className="text-xs text-foreground-muted/50">%</span>
-                  </div>
-                </div>
+                <p className="text-[11px] text-foreground-muted">{t("proceduresTitle")}</p>
+                <p className="text-base font-bold text-primary-dark">{visitData.procedures.length}</p>
               </div>
-
-              {discountPercent > 0 && (
-                <div className="rounded-xl bg-green-50 border border-green-200 px-4 py-3">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-green-700 line-through">{subtotal} ₾</span>
-                    <span className="text-green-700">-{discountAmount} ₾ ({discountPercent}%)</span>
-                  </div>
-                </div>
-              )}
-
-              <div className="border-t border-gray-200 pt-3 flex justify-between">
-                <span className="text-base font-bold text-primary-dark">{t("total")}</span>
-                <span className="text-base font-bold text-primary-dark">{total} ₾</span>
-              </div>
-
-              <div className="flex gap-3">
-                {(["cash", "card"] as const).map((m) => (
-                  <button key={m} onClick={() => setPaymentMethod(m)} className={`flex-1 rounded-xl border-2 px-4 py-3 text-sm font-medium transition-all cursor-pointer ${paymentMethod === m ? "border-primary bg-primary/5 text-primary" : "border-gray-200 text-foreground-muted hover:border-gray-300"}`}>
-                    {t(m)}
-                  </button>
-                ))}
-              </div>
-
-              <button onClick={submitVisit} disabled={submitting || register.isError} className="w-full rounded-xl bg-primary px-6 py-3.5 text-sm font-bold text-white hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
-                {submitting ? t("processing") : `${t("pay")} ${total} ₾`}
-              </button>
-            </div>
-          )}
-
-          {step === "receipt" && receiptData && <Receipt data={receiptData} t={t} onDone={handleDone} />}
-        </div>
-
-        {step === "build" && visitData.procedures.length > 0 && (
-          <div className="shrink-0 border-t border-gray-100 px-6 py-4 bg-white">
-            <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="text-xs text-foreground-muted/50">{t("total")}</span>
-                <span className="ml-2 text-lg font-bold text-primary-dark">{pricesLoading ? "..." : `${subtotal} ${currency}`}</span>
-                {invalid && <p className="text-xs text-red-600">{priceMissing ? t("priceMissing") : t("requiredMissing")}</p>}
+                <p className="text-[11px] text-foreground-muted">{t("total")}</p>
+                <p className="text-xl font-bold text-primary-dark">{pricesLoading ? "…" : `${subtotal} ${currency}`}</p>
               </div>
+              {invalid && <p className="text-xs text-red-600">{priceMissing ? t("priceMissing") : t("requiredMissing")}</p>}
               {register.isError && <span role="alert" className="text-xs text-red-700">{tf("unavailable")}</span>}
-              <button onClick={() => { setStep("pay"); if (fiscal) void submitVisit(); }} disabled={!canProceedToPayment || !register.data || register.isError} className="rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-white hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
-                {fiscal ? tf("save") : t("continueToPayment")} →
-              </button>
+              <div className="ml-auto flex gap-2">
+                <button onClick={onClose} className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-foreground-muted transition-colors hover:bg-gray-50 cursor-pointer">
+                  {t("close")}
+                </button>
+                <button
+                  onClick={() => { setStep("pay"); if (fiscal) void submitVisit(); }}
+                  disabled={!canProceedToPayment || !register.data || register.isError}
+                  className="rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                >
+                  {fiscal ? tf("save") : t("continueToPayment")} →
+                </button>
+              </div>
             </div>
           </div>
-        )}
-      </div>
+        </>
+      )}
+
+      {/* Step 2: payment */}
+      {step === "pay" && register.isError && <p role="alert" className="text-sm text-red-700">{tf("unavailable")}</p>}
+      {step === "pay" && fiscal && !submitting && (
+        <section className={`${card} mx-auto max-w-2xl`}>
+          {savedCount === visitData.procedures.length ? (
+            <FiscalCheckout petId={petId}
+              items={visitData.procedures.map((p) => ({ id: p.serverId!, tp: p.tp, price: p.price }))}
+              onDone={() => {
+                clearTimeout(saveTimerRef.current);
+                clearDraft(petId);
+                queryClient.invalidateQueries({ queryKey: ["pet-procedures", petId] });
+                handleDone();
+              }}
+            />
+          ) : !errorCount && <button onClick={submitVisit} className="text-sm font-semibold text-primary">{tf("save")}</button>}
+        </section>
+      )}
+      {step === "pay" && fiscal === false && (
+        <div className="grid gap-4 animate-fade-in lg:grid-cols-5">
+          <section className={`${card} lg:col-span-3`}>
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-base font-bold text-primary-dark">{t("proceduresTitle")}</h3>
+              {!anySaved && (
+                <button onClick={() => setStep("build")} className="flex items-center gap-1 text-sm font-semibold text-primary hover:text-primary/80 cursor-pointer">
+                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                    <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
+                  </svg>
+                  {t("back")}
+                </button>
+              )}
+            </div>
+            <ul className="divide-y divide-gray-100">
+              {visitData.procedures.map((proc) => (
+                <li key={proc.clientId} className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-sm text-primary-dark">
+                    {proc.serverId ? <span className="mr-1 text-emerald-600">✓</span> : null}
+                    {localizeProcedureType(proc.tpname, locale)}
+                    {proc.values.vac ? <span className="ml-1 text-foreground-muted/60">— {proc.values.vac}</span> : null}
+                  </span>
+                  <span className="text-sm font-semibold tabular-nums text-primary-dark">{parsePrice(proc.price)} ₾</span>
+                </li>
+              ))}
+            </ul>
+            {(visitData.anam || visitData.diagn) && (
+              <dl className="mt-4 space-y-2 rounded-xl bg-gray-50 p-3 text-sm">
+                {visitData.anam && <div><dt className={label}>{t("anamnesis")}</dt><dd className="text-primary-dark">{visitData.anam}</dd></div>}
+                {visitData.diagn && <div><dt className={label}>{t("diagnosis")}</dt><dd className="text-primary-dark">{visitData.diagn}</dd></div>}
+              </dl>
+            )}
+          </section>
+          <section className={`${card} space-y-4 lg:col-span-2`}>
+            <h3 className="text-base font-bold text-primary-dark">{t("payment")}</h3>
+            <DiscountPayment
+              subtotal={subtotal}
+              discountPercent={discountPercent}
+              onDiscount={setDiscountPercent}
+              method={paymentMethod}
+              onMethod={setPaymentMethod}
+              split={split}
+              onSplit={setSplit}
+              onPay={submitVisit}
+              busy={submitting}
+              disabled={register.isError}
+            />
+          </section>
+        </div>
+      )}
+
+      {step === "receipt" && receiptData && (
+        <section className={`${card} mx-auto max-w-lg`}>
+          <Receipt data={receiptData} t={t} onDone={handleDone} />
+        </section>
+      )}
     </div>
   );
 }
@@ -840,33 +839,41 @@ function ProcedureCard({ currency, proc, form, expanded, onToggle, onPrice, onVa
   // While the price list loads it may still fill the field: don't flag it yet.
   const badPrice = !pricesLoading && priceProblem(proc.price) !== null;
   return (
-    <div className={`rounded-xl border bg-white ${missing.length || badPrice ? "border-red-200" : "border-gray-100"}`}>
-      <div className="flex items-center gap-3 px-4 py-3">
-        <button onClick={onToggle} aria-expanded={expanded} className="flex flex-1 min-w-0 items-center gap-2 text-left cursor-pointer">
-          <svg className={`h-4 w-4 shrink-0 text-foreground-muted/60 transition-transform ${expanded ? "rotate-90" : ""}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <path fillRule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clipRule="evenodd" />
-          </svg>
+    <div className={missing.length || badPrice ? "bg-red-50/40" : "bg-white"}>
+      <div className="grid grid-cols-[1fr_auto_2.5rem] items-center gap-3 px-4 py-3 sm:grid-cols-[1fr_9rem_2.5rem]">
+        <button onClick={onToggle} aria-expanded={expanded} className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer">
+          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors ${expanded ? "bg-primary text-white" : "bg-gray-100 text-foreground-muted"}`}>
+            <svg className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-90" : ""}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fillRule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clipRule="evenodd" />
+            </svg>
+          </span>
           <span className="min-w-0">
-          <span className="text-sm font-semibold text-primary-dark">{localizeProcedureType(proc.tpname, locale)}</span>
-          {proc.values.vac && <span className="ml-2 text-xs text-foreground-muted/60">{proc.values.vac}</span>}
-          {missing.length > 0 && <span className="ml-2 text-xs text-red-600">{t("requiredMissing")}</span>}
+            <span className="block truncate text-sm font-semibold text-primary-dark">{localizeProcedureType(proc.tpname, locale)}</span>
+            {(proc.values.vac || missing.length > 0) && (
+              <span className="block truncate text-xs">
+                {proc.values.vac && <span className="text-foreground-muted">{proc.values.vac}</span>}
+                {missing.length > 0 && <span className={`text-red-600 ${proc.values.vac ? "ml-2" : ""}`}>{t("requiredMissing")}</span>}
+              </span>
+            )}
           </span>
         </button>
-        <div className="flex items-center gap-1">
+        <div className="relative">
           <input
             type="text" inputMode="decimal" value={proc.price}
             onChange={(e) => onPrice(e.target.value)}
             placeholder={pricesLoading ? "..." : "—"}
             aria-label={t("price")}
             aria-invalid={badPrice}
-            className={`w-24 rounded-lg border px-2 py-1.5 text-right text-sm ${badPrice ? "border-red-400" : "border-gray-200"}`}
+            className={`w-24 rounded-lg border py-1.5 pl-2 pr-6 text-right text-sm font-semibold tabular-nums focus:outline-none focus:ring-1 sm:w-full ${badPrice ? "border-red-400 focus:ring-red-400" : "border-gray-200 focus:border-primary focus:ring-primary"}`}
           />
-          <span className="text-sm text-foreground-muted">{currency}</span>
+          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-foreground-muted">{currency}</span>
         </div>
-        <button onClick={onRemove} aria-label={t("remove")} className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-muted/50 hover:bg-red-50 hover:text-red-600 cursor-pointer">×</button>
+        <button onClick={onRemove} aria-label={t("remove")} title={t("remove")} className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted/50 transition-colors hover:bg-red-50 hover:text-red-600 cursor-pointer">
+          <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
+        </button>
       </div>
       {expanded && (
-        <div className="border-t border-gray-50 px-4 py-3">
+        <div className="border-t border-gray-100 bg-gray-50/50 px-4 py-4">
           {!form ? <p className="text-xs text-foreground-muted/60">{t("loading")}</p> : (
             form.fields.some((f) => !CARD_SKIP.includes(f.column))
               ? <ProcedureFieldInputs form={form} values={proc.values} onChange={onValue} skip={CARD_SKIP} />
@@ -895,7 +902,7 @@ function Receipt({ data, t, onDone }: ReceiptProps) {
   ];
 
   return (
-    <div className="px-6 py-4 space-y-4">
+    <div className="space-y-4">
       <PrintableDocument>
         <div className="receipt-content">
           <div className="mb-5 text-center">
@@ -946,7 +953,11 @@ function Receipt({ data, t, onDone }: ReceiptProps) {
             </div>
             <div className="flex justify-between gap-4">
               <dt>{t("paymentMethod")}</dt>
-              <dd>{data.method === "cash" ? t("cash") : t("card")}</dd>
+              <dd className="text-right">
+                {data.method === "mixed" && data.split
+                  ? t("mixedPaid", { cash: money(data.split.cash), card: money(data.split.card) })
+                  : data.method === "cash" ? t("cash") : t("card")}
+              </dd>
             </div>
           </dl>
         </div>

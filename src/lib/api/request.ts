@@ -2,10 +2,13 @@ import { getStoredSession, sessionExpiresAt, signOut } from "@/lib/utils/session
 
 /** Error carrying the backend's status and message. */
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
+
+/** Fired when the API says the clinic admin mode is needed (or ran out). */
+export const ADMIN_MODE_EVENT = "vetapp:admin-mode";
 
 /**
  * Calls the Go API through the same-origin proxy (/api/v1/...), with the
@@ -45,12 +48,17 @@ export async function apiRequest<T = unknown>(
   }
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let code: string | undefined;
     if (data && typeof data === "object" && "error" in data) msg = String((data as { error: unknown }).error);
+    if (data && typeof data === "object" && "code" in data) code = String((data as { code: unknown }).code);
+    if (res.status === 403 && code === "admin_mode_required" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event(ADMIN_MODE_EVENT));
+    }
     else if (typeof data === "string" && data) msg = data;
     if (session && res.status === 401 && msg === "invalid or expired token" && getStoredSession() === session) {
       signOut();
     }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, code);
   }
   return data as T;
 }

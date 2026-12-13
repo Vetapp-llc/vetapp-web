@@ -4,7 +4,9 @@ import { isSameOrigin, PORTAL_COOKIE, portalJSON, portalSession } from "@/lib/ut
 
 const GO_API = process.env.NEXT_PUBLIC_API_URL!;
 const FORWARD_HEADERS = ["accept", "content-type", "idempotency-key"];
-const PORTAL_AUTH = new Set(["me", "change-password"]);
+const PORTAL_AUTH = new Set(["me", "change-password", "pin", "admin-mode"]);
+// Sub-paths of an allowed auth path: /auth/admin-mode/code, /unlock.
+const PORTAL_AUTH_SUB = new Map([["admin-mode", new Set(["code", "unlock"])]]);
 
 async function proxy(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
@@ -12,8 +14,9 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
   if (path.some((p) => p === ".." || p === "." || p === "")) {
     return NextResponse.json({ error: "bad path" }, { status: 400 });
   }
-  if (path[0] === "public" || (path[0] === "auth" &&
-      (path.length !== 2 || !PORTAL_AUTH.has(path[1])))) {
+  if (path[0] === "public" || (path[0] === "auth" && !(
+      (path.length === 2 && PORTAL_AUTH.has(path[1])) ||
+      (path.length === 3 && PORTAL_AUTH_SUB.get(path[1])?.has(path[2]))))) {
     return portalJSON({ error: "not found" }, 404);
   }
   const hasBody = !["GET", "HEAD"].includes(request.method);

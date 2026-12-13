@@ -23,9 +23,12 @@ export interface ProcedureRow {
   vetname: string;
   anam: string; diagn: string; nout: string; koment: string; coment: string; dani: string;
   name: string; // edit log
+  pname: string; // pet name
+  owner: string; // owner personal ID
+  ownern: string; // owner name
 }
 
-export interface StaffMember { id: number; first_name: string; last_name: string; email: string; phone: string; status: string }
+export interface StaffMember { id: number; first_name: string; last_name: string; email: string; phone: string; status: string; role?: "owner" | "admin" }
 export interface PriceItem { id: number; name: string; price: string }
 export interface Sale {
   id: number; name: string; price: string; date: string; method: string; comment: string;
@@ -71,6 +74,15 @@ export function usePetProcedures(petId: string | null, page = 1) {
     queryKey: ["pet-procedures", petId, "page", page],
     queryFn: () => GET(`/procedures${qs({ pet_id: petId, page, pageSize: 50 })}`),
     enabled: !!petId,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Every procedure the clinic recorded on one day (the home page's day list). */
+export function useDayProcedures(date: string) {
+  return useQuery<PaginatedResponse<ProcedureRow>>({
+    queryKey: ["day-procedures", date],
+    queryFn: () => GET(`/procedures${qs({ date_from: date, date_to: date, pageSize: 200 })}`),
     placeholderData: keepPreviousData,
   });
 }

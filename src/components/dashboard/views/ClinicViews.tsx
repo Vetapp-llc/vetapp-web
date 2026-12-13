@@ -8,6 +8,7 @@ import {
   useSales, useProducts, usePrices, useStaff, useAppointments, usePromo,
   type Sale, type Product, type PriceItem, type StaffMember,
 } from "@/lib/hooks/useClinicFeatures";
+import { FiscalLedger, useRegister } from "../FiscalCheckout";
 import { Pagination } from "../Pagination";
 import { Button, Card, ConfirmButton, Empty, Field, Modal, Notice, PageTitle, inputClass } from "@/components/ui/kit";
 import { BookAppointmentModal } from "../pet/PetExtras";
@@ -41,6 +42,8 @@ function useError() {
 const LOW_STOCK = 5;
 
 export function ShopView() {
+  const register = useRegister();
+  const tf = useTranslations("fiscal");
   const t = useTranslations("features");
   const qc = useQueryClient();
   const [from, setFrom] = useState(todayGeorgia());
@@ -61,8 +64,9 @@ export function ShopView() {
     <div>
       <PageTitle actions={<>
         <Button variant="secondary" onClick={() => setProduct("new")}>{t("addProduct")}</Button>
-        <Button onClick={() => setRealizing(true)}>{t("realize")}</Button>
+        <Button disabled={!register.data || register.isError || register.data.enabled} onClick={() => setRealizing(true)}>{t("realize")}</Button>
       </>}>{t("shop")}</PageTitle>
+      {register.data?.enabled && <Notice kind="info">{tf("servicesOnly")}</Notice>}
       {err && <Notice>{err}</Notice>}
 
       <Card className="mb-4">
@@ -83,7 +87,7 @@ export function ShopView() {
                         <span className={`font-bold tabular-nums ${low ? "text-red-600" : "text-primary-dark"}`}>{p.quantity}</span>
                         {low && <span className="ml-2 rounded-md bg-red-50 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-red-600">{t("lowStock")}</span>}
                       </td>
-                      <td className="whitespace-nowrap pr-3 text-right tabular-nums">{p.unitPrice} ₾</td>
+                      <td className="whitespace-nowrap pr-3 text-right tabular-nums">{p.unitPrice} {register.data?.enabled ? "₽" : "₾"}</td>
                       <td className="whitespace-nowrap text-right">
                         <Button small variant="ghost" onClick={() => setProduct(p)}>{t("edit")}</Button>
                         <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/shop/products/${p.id}`); refresh(); })}>{t("delete")}</ConfirmButton>
@@ -97,52 +101,56 @@ export function ShopView() {
         )}
       </Card>
 
-      <Card className="mb-4">
-        <h2 className="mb-2 text-sm font-bold text-primary-dark">{t("sales")}</h2>
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label={t("from")}><input type="date" className={inputClass} value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} /></Field>
-          <Field label={t("to")}><input type="date" className={inputClass} value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} /></Field>
-          <Button variant="secondary" onClick={() => { setFrom(todayGeorgia()); setTo(todayGeorgia()); setPage(1); }}>{t("today")}</Button>
-          <Button variant="secondary" onClick={() => { setFrom(monthStart()); setTo(todayGeorgia()); setPage(1); }}>{todayGeorgia().slice(0, 7)}</Button>
-        </div>
-        {data && (
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-gray-50 py-2"><p className="text-[0.625rem] uppercase text-foreground-muted/60">{t("card")}</p><p className="font-bold">{data.totals.card} ₾</p></div>
-            <div className="rounded-xl bg-gray-50 py-2"><p className="text-[0.625rem] uppercase text-foreground-muted/60">{t("cash")}</p><p className="font-bold">{data.totals.cash} ₾</p></div>
-            <div className="rounded-xl bg-primary/10 py-2"><p className="text-[0.625rem] uppercase text-foreground-muted/60">{t("total")}</p><p className="font-bold text-primary">{data.totals.total} ₾</p></div>
-          </div>
-        )}
-      </Card>
-      {isLoading ? <p className="text-sm">{t("loading")}</p> : !data || data.data.length === 0 ? <Empty>{t("none")}</Empty> : (
-        <Card>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="text-left text-[0.625rem] uppercase text-foreground-muted/60">
-                <th className="py-2">{t("date")}</th><th>{t("product")}</th><th>{t("comment")}</th><th>{t("method")}</th><th className="text-right">{t("price")}</th><th />
-              </tr></thead>
-              <tbody>
-                {data.data.map((s) => (
-                  <tr key={s.id} className="border-t border-gray-50">
-                    <td className="py-2 pr-3 whitespace-nowrap">{s.date}</td>
-                    <td className="pr-3 whitespace-nowrap">{s.name}</td>
-                    <td className="min-w-[8rem] pr-3 text-foreground-muted/70">{saleComment(s, t)}</td>
-                    <td className="pr-3 whitespace-nowrap">{s.method === "ბარათი" ? t("card") : s.method ? t("cash") : ""}</td>
-                    <td className="text-right font-semibold whitespace-nowrap">{s.price} ₾</td>
-                    <td className="whitespace-nowrap text-right">
-                      {/* A sale from stock is deleted, not edited: deleting returns its units. */}
-                      {!s.productId && <Button small variant="ghost" onClick={() => setEditing(s)}>{t("edit")}</Button>}
-                      <ConfirmButton
-                        confirmLabel={s.productId ? t("confirmDeleteSale") : t("confirmDelete")}
-                        onConfirm={() => run(async () => { await apiRequest("DELETE", `/shop/${s.id}`); refresh(); })}
-                      >{t("delete")}</ConfirmButton>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <Pagination page={page} totalPages={data.totalPages} onPageChange={setPage} />
-        </Card>
+      {register.data?.enabled ? <FiscalLedger /> : (
+        <>
+          <Card className="mb-4">
+            <h2 className="mb-2 text-sm font-bold text-primary-dark">{t("sales")}</h2>
+            <div className="flex flex-wrap items-end gap-3">
+              <Field label={t("from")}><input type="date" className={inputClass} value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} /></Field>
+              <Field label={t("to")}><input type="date" className={inputClass} value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} /></Field>
+              <Button variant="secondary" onClick={() => { setFrom(todayGeorgia()); setTo(todayGeorgia()); setPage(1); }}>{t("today")}</Button>
+              <Button variant="secondary" onClick={() => { setFrom(monthStart()); setTo(todayGeorgia()); setPage(1); }}>{todayGeorgia().slice(0, 7)}</Button>
+            </div>
+            {data && (
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-gray-50 py-2"><p className="text-[0.625rem] uppercase text-foreground-muted/60">{t("card")}</p><p className="font-bold">{data.totals.card} ₾</p></div>
+                <div className="rounded-xl bg-gray-50 py-2"><p className="text-[0.625rem] uppercase text-foreground-muted/60">{t("cash")}</p><p className="font-bold">{data.totals.cash} ₾</p></div>
+                <div className="rounded-xl bg-primary/10 py-2"><p className="text-[0.625rem] uppercase text-foreground-muted/60">{t("total")}</p><p className="font-bold text-primary">{data.totals.total} ₾</p></div>
+              </div>
+            )}
+          </Card>
+          {isLoading ? <p className="text-sm">{t("loading")}</p> : !data || data.data.length === 0 ? <Empty>{t("none")}</Empty> : (
+            <Card>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="text-left text-[0.625rem] uppercase text-foreground-muted/60">
+                    <th className="py-2">{t("date")}</th><th>{t("product")}</th><th>{t("comment")}</th><th>{t("method")}</th><th className="text-right">{t("price")}</th><th />
+                  </tr></thead>
+                  <tbody>
+                    {data.data.map((s) => (
+                      <tr key={s.id} className="border-t border-gray-50">
+                        <td className="py-2 pr-3 whitespace-nowrap">{s.date}</td>
+                        <td className="pr-3 whitespace-nowrap">{s.name}</td>
+                        <td className="min-w-[8rem] pr-3 text-foreground-muted/70">{saleComment(s, t)}</td>
+                        <td className="pr-3 whitespace-nowrap">{s.method === "ბარათი" ? t("card") : s.method ? t("cash") : ""}</td>
+                        <td className="text-right font-semibold whitespace-nowrap">{s.price} ₾</td>
+                        <td className="whitespace-nowrap text-right">
+                          {/* A sale from stock is deleted, not edited: deleting returns its units. */}
+                          {!s.productId && <Button small variant="ghost" onClick={() => setEditing(s)}>{t("edit")}</Button>}
+                          <ConfirmButton
+                            confirmLabel={s.productId ? t("confirmDeleteSale") : t("confirmDelete")}
+                            onConfirm={() => run(async () => { await apiRequest("DELETE", `/shop/${s.id}`); refresh(); })}
+                          >{t("delete")}</ConfirmButton>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination page={page} totalPages={data.totalPages} onPageChange={setPage} />
+            </Card>
+          )}
+        </>
       )}
       {editing && <SaleModal sale={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
       {product && <ProductModal product={product === "new" ? null : product} onClose={() => setProduct(null)} onSaved={() => { setProduct(null); refresh(); }} />}
@@ -310,6 +318,7 @@ function SaleModal({ sale, onClose, onSaved }: { sale: Sale; onClose: () => void
 /* ─── Price list (vet/prices.php, priceadd.php, priceadit.php) ─── */
 
 export function PricesView() {
+  const currency = useRegister().data?.enabled ? "₽" : "₾";
   const t = useTranslations("features");
   const qc = useQueryClient();
   const { data, isLoading } = usePrices();
@@ -331,7 +340,7 @@ export function PricesView() {
               <li key={p.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                 <span className="text-primary-dark">{p.name}</span>
                 <span className="flex items-center gap-1">
-                  <b className="whitespace-nowrap">{p.price} ₾</b>
+                  <b className="whitespace-nowrap">{p.price} {currency}</b>
                   <Button small variant="ghost" onClick={() => setEditing(p)}>{t("edit")}</Button>
                   <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/prices/${p.id}`); refresh(); })}>{t("delete")}</ConfirmButton>
                 </span>
@@ -462,6 +471,7 @@ function StaffModal({ member, onClose, onSaved }: { member: StaffMember | null; 
 /* ─── Appointments (vet/operationdate.php, voperationdate.php, delate.php) ─── */
 
 export function AppointmentsView() {
+  const currency = useRegister().data?.enabled ? "₽" : "₾";
   const t = useTranslations("features");
   const qc = useQueryClient();
   const [from, setFrom] = useState(todayGeorgia());
@@ -492,7 +502,7 @@ export function AppointmentsView() {
                 <div>
                   <p className="font-semibold text-primary-dark">{a.date} · {a.time || t("noTime")} · {a.tpname}</p>
                   <p className="text-xs text-foreground-muted/60">
-                    {[a.pname, a.ownern, vetName(a.vetname), a.price ? `${a.price} ₾` : "", a.koment].filter(Boolean).join(" · ")}
+                    {[a.pname, a.ownern, vetName(a.vetname), a.price ? `${a.price} ${currency}` : "", a.koment].filter(Boolean).join(" · ")}
                   </p>
                 </div>
                 <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/appointments/${a.id}`); refresh(); qc.invalidateQueries({ queryKey: ["slots"] }); })}>{t("cancelAppointment")}</ConfirmButton>

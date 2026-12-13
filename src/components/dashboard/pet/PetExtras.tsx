@@ -8,6 +8,7 @@ import {
   useAllergies, useCertificate, useAppointments, useSlots, useStaff, type CertTreatment,
 } from "@/lib/hooks/useClinicFeatures";
 import { Button, ConfirmButton, Empty, Field, Modal, Notice, inputClass } from "@/components/ui/kit";
+import { useRegister } from "../FiscalCheckout";
 import { PrintableDocument } from "@/components/ui/printable-document";
 
 /* ─── Border-crossing certificate (vet/cross.php) ─── */
@@ -391,6 +392,7 @@ export function BookAppointmentModal({
 }
 
 export function PetAppointments({ petId }: { petId: string }) {
+  const currency = useRegister().data?.enabled ? "₽" : "₾";
   const t = useTranslations("features");
   const qc = useQueryClient();
   const { data, isLoading } = useAppointments(todayGeorgia(), "", petId);
@@ -417,7 +419,7 @@ export function PetAppointments({ petId }: { petId: string }) {
         <ul className="space-y-2">
           {data.data.map((a) => (
             <li key={a.id} className="flex items-center justify-between gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm">
-              <span><b>{a.date}</b> {a.time || t("noTime")} · {a.tpname}{a.price ? ` · ${a.price} ₾` : ""}</span>
+              <span><b>{a.date}</b> {a.time || t("noTime")} · {a.tpname}{a.price ? ` · ${a.price} ${currency}` : ""}</span>
               <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => cancel(a.id)}>{t("cancelAppointment")}</ConfirmButton>
             </li>
           ))}

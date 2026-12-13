@@ -8,6 +8,7 @@ import { useProcedureForms, type ProcedureForm } from "@/lib/hooks/useProcedureD
 import {
   usePetProcedures, useUnpaidProcedures, useProcedureFiles, useStaff, useInvalidatePet, type ProcedureRow,
 } from "@/lib/hooks/useClinicFeatures";
+import { FiscalCheckout, FiscalSlip, useRegister } from "../FiscalCheckout";
 import { Pagination } from "../Pagination";
 import { Button, ConfirmButton, Empty, Field, Modal, Notice, PaidBadge, inputClass } from "@/components/ui/kit";
 import { ProcedureFieldInputs, RESULT_POSITIVE, fieldLabel, missingFields, withDependents } from "../ProcedureFieldInputs";
@@ -63,6 +64,9 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
   const t = useTranslations("features");
   const tv = useTranslations("visit");
   const locale = useLocale();
+  const register = useRegister(petId);
+  const currency = register.data?.enabled ? "₽" : "₾";
+  const tf = useTranslations("fiscal");
   const [page, setPage] = useState(1);
   const { data, isLoading, error } = usePetProcedures(petId, page);
   // Unpaid items come from their own query: a page of history must never
@@ -96,15 +100,22 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
 
   return (
     <div className="space-y-3">
+      {register.isError && <Notice>{tf("unavailable")}</Notice>}
+      {register.data?.enabled && !!register.data.receipts?.length && (
+        <details open={register.data.busy} className="space-y-2">
+          <summary className="cursor-pointer text-sm font-semibold text-primary-dark">{tf("history")}</summary>
+          {register.data.receipts.map((r) => <FiscalSlip key={r.id} receipt={r} />)}
+        </details>
+      )}
       {actionError && <Notice>{actionError}</Notice>}
 
       {unpaid.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
           <div className="text-sm text-amber-900">
-            <b>{t("unpaidItems")}:</b> {unpaidData?.total ?? unpaid.length} · {unpaid.reduce((s, r) => s + (parseFloat(r.price) || 0), 0)} ₾
+            <b>{t("unpaidItems")}:</b> {unpaidData?.total ?? unpaid.length} · {unpaid.reduce((s, r) => s + (parseFloat(r.price) || 0), 0)} {currency}
             {(unpaidData?.total ?? 0) > unpaid.length && <span className="ml-1 text-xs">({unpaid.length} / {unpaidData?.total})</span>}
           </div>
-          <Button small onClick={() => setPaying(true)}>{t("takePayment")}</Button>
+          <Button small disabled={!register.data || register.isError} onClick={() => setPaying(true)}>{t("takePayment")}</Button>
         </div>
       )}
 
@@ -121,7 +132,7 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
                 <header className="flex flex-wrap items-baseline justify-between gap-2 bg-gray-50/80 px-4 py-2.5">
                   <span className="text-sm font-bold text-primary-dark">{day.date}</span>
                   <span className="text-xs text-foreground-muted/60">
-                    {[vets.join(", "), t("procedureCount", { count: day.records.length }), `${sum} ₾`].filter(Boolean).join(" · ")}
+                    {[vets.join(", "), t("procedureCount", { count: day.records.length }), `${sum} ${currency}`].filter(Boolean).join(" · ")}
                   </span>
                 </header>
                 <div className="border-b border-gray-100 px-4 py-3">
@@ -146,6 +157,7 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
                   {day.records.map((r) => (
                     <RecordItem
                       key={r.id}
+                      currency={currency}
                       record={r}
                       petId={petId}
                       form={formFor(forms, r.tp)}
@@ -185,7 +197,7 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
           petId={petId}
           items={unpaid}
           locale={locale}
-          onClose={() => setPaying(false)}
+          onClose={() => { setPaying(false); invalidate(petId); }}
           onPaid={() => { setPaying(false); invalidate(petId); }}
         />
       )}
@@ -195,8 +207,9 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
 }
 
 function RecordItem({
-  record: r, petId, form, vetName, hidden, locale, onEdit, onDelete,
+  currency, record: r, petId, form, vetName, hidden, locale, onEdit, onDelete,
 }: {
+  currency: string;
   record: ProcedureRow;
   petId: string;
   form: ProcedureForm | undefined;
@@ -227,7 +240,7 @@ function RecordItem({
             <PaidBadge paid={paid} paidLabel={t("paid")} unpaidLabel={t("unpaid")} />
           </div>
           <p className="mt-0.5 text-xs text-foreground-muted/60">
-            {[vetName, r.price ? `${r.price} ₾` : "", r.date2 && /^\d{4}-/.test(r.date2) ? `${t("nextDue")}: ${r.date2}` : ""]
+            {[vetName, r.price ? `${r.price} ${currency}` : "", r.date2 && /^\d{4}-/.test(r.date2) ? `${t("nextDue")}: ${r.date2}` : ""]
               .filter(Boolean).join(" · ")}
           </p>
         </div>
@@ -477,6 +490,8 @@ function PayUnpaidModal({
   onPaid: () => void;
 }) {
   const t = useTranslations("features");
+  const register = useRegister(petId);
+  const [locked, setLocked] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(() => new Set(items.map((i) => i.id)));
   const sum = items.filter((i) => selected.has(i.id)).reduce((s, i) => s + (parseFloat(i.price) || 0), 0);
   const [amount, setAmount] = useState(String(sum));
@@ -516,31 +531,38 @@ function PayUnpaidModal({
             <li key={i.id}>
               <label className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50">
                 <span className="flex items-center gap-2">
-                  <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
+                  <input type="checkbox" disabled={locked} checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
                   {localizeProcedureType(i.tpname, locale)} <span className="text-xs text-foreground-muted/60">{i.date}</span>
                 </span>
-                <span className="font-semibold">{i.price || 0} ₾</span>
+                <span className="font-semibold">{i.price || 0} {register.data?.enabled ? "₽" : "₾"}</span>
               </label>
             </li>
           ))}
         </ul>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t("amount")}>
-            <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </Field>
-          <Field label={t("method")}>
-            <select className={inputClass} value={method} onChange={(e) => setMethod(e.target.value as "cash" | "card")}>
-              <option value="cash">{t("cash")}</option>
-              <option value="card">{t("card")}</option>
-            </select>
-          </Field>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>{t("cancel")}</Button>
-          <Button onClick={pay} disabled={busy || selected.size === 0 || !PRICE_RE.test(amount.trim())}>
-            {busy ? t("saving") : `${t("takePayment")} ${amount} ₾`}
-          </Button>
-        </div>
+        {register.data?.enabled ? (
+          <FiscalCheckout key={[...selected].join("-")} petId={petId} items={items.filter(i => selected.has(i.id))}
+            onLock={() => setLocked(true)} onDone={onPaid} />
+        ) : register.data && !register.isError && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t("amount")}>
+                <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              </Field>
+              <Field label={t("method")}>
+                <select className={inputClass} value={method} onChange={(e) => setMethod(e.target.value as "cash" | "card")}>
+                  <option value="cash">{t("cash")}</option>
+                  <option value="card">{t("card")}</option>
+                </select>
+              </Field>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={onClose}>{t("cancel")}</Button>
+              <Button onClick={pay} disabled={busy || selected.size === 0 || !PRICE_RE.test(amount.trim())}>
+                {busy ? t("saving") : `${t("takePayment")} ${amount} ₾`}
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     </Modal>
   );

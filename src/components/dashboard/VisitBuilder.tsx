@@ -14,6 +14,7 @@ import { DRAFT_STORAGE_PREFIX, getStoredSession } from "@/lib/utils/session";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { localizeProcedureType, speciesEmoji, speciesKey } from "@/lib/utils/localize";
 import { useBackClose } from "@/lib/hooks/useBackClose";
+import { FiscalCheckout, useRegister } from "./FiscalCheckout";
 import { PrintableDocument } from "@/components/ui/printable-document";
 import type { PriceResponse } from "@/lib/types/api";
 import { ProcedureFieldInputs, missingFields as missingFor, withDependents } from "./ProcedureFieldInputs";
@@ -248,6 +249,10 @@ export function VisitBuilder({
   petId, petName, species, ownerPersonalId, ownerName, ownerPhone, onClose, onSuccess,
 }: VisitBuilderProps) {
   const t = useTranslations("visit");
+  const tf = useTranslations("fiscal");
+  const register = useRegister(petId);
+  const fiscal = register.data?.enabled;
+  const currency = fiscal ? "₽" : "₾";
   const locale = useLocale();
   const queryClient = useQueryClient();
 
@@ -272,7 +277,7 @@ export function VisitBuilder({
   // Back closes the builder; on the payment step it first returns to the
   // procedure list, like the step's own "back" link.
   useBackClose(true, onClose);
-  useBackClose(step === "pay", () => setStep("build"));
+  useBackClose(step === "pay" && !fiscal, () => setStep("build"));
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -434,12 +439,10 @@ export function VisitBuilder({
 
   /* ─── Submission ─── */
 
-  // Saves every procedure not yet saved, then records one payment for all
-  // of them with the method and total currently on screen. Running it
-  // again after a failure only retries what failed, so nothing is saved
-  // or charged twice.
+  // Save the procedures once. Fiscal clinics then confirm collection in
+  // FiscalCheckout. Other clinics keep their original one-step payment.
   const submitVisit = async () => {
-    if (submitting) return;
+    if (submitting || !register.data || register.isError) return;
     setSubmitting(true);
     setPaymentError(null);
     await saveDraft(visitData);
@@ -465,7 +468,11 @@ export function VisitBuilder({
       }
     }
 
-    if (failed === 0) {
+    if (failed === 0 && fiscal) {
+      await saveDraft({ ...visitData, procedures: visitData.procedures.map((p, i) => ({ ...p, serverId: ids[i] })) });
+      queryClient.invalidateQueries({ queryKey: ["pet-procedures", petId] });
+    }
+    if (failed === 0 && !fiscal) {
       try {
         await apiRequest(
           "POST",
@@ -664,6 +671,7 @@ export function VisitBuilder({
                   {visitData.procedures.map((proc) => (
                     <ProcedureCard
                       key={proc.clientId}
+                      currency={currency}
                       proc={proc}
                       form={formByTp.get(proc.tp)}
                       expanded={expandedCardId === proc.clientId}
@@ -689,7 +697,23 @@ export function VisitBuilder({
           )}
 
           {/* Step 2: Payment */}
-          {step === "pay" && (
+          {step === "pay" && register.isError && <p role="alert" className="p-4 text-sm text-red-700">{tf("unavailable")}</p>}
+          {step === "pay" && fiscal && !submitting && (
+            <div className="px-6 py-4">
+              {savedCount === visitData.procedures.length ? (
+                <FiscalCheckout petId={petId}
+                  items={visitData.procedures.map((p) => ({ id: p.serverId!, tp: p.tp, price: p.price }))}
+                  onDone={() => {
+                    clearTimeout(saveTimerRef.current);
+                    clearDraft(petId);
+                    queryClient.invalidateQueries({ queryKey: ["pet-procedures", petId] });
+                    handleDone();
+                  }}
+                />
+              ) : !errorCount && <button onClick={submitVisit} className="text-sm font-semibold text-primary">{tf("save")}</button>}
+            </div>
+          )}
+          {step === "pay" && fiscal === false && (
             <div className="px-6 py-4 space-y-4 animate-fade-in">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-primary-dark uppercase tracking-wider">{t("payment")}</h3>
@@ -764,7 +788,7 @@ export function VisitBuilder({
                 ))}
               </div>
 
-              <button onClick={submitVisit} disabled={submitting} className="w-full rounded-xl bg-primary px-6 py-3.5 text-sm font-bold text-white hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
+              <button onClick={submitVisit} disabled={submitting || register.isError} className="w-full rounded-xl bg-primary px-6 py-3.5 text-sm font-bold text-white hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
                 {submitting ? t("processing") : `${t("pay")} ${total} ₾`}
               </button>
             </div>
@@ -778,11 +802,12 @@ export function VisitBuilder({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <span className="text-xs text-foreground-muted/50">{t("total")}</span>
-                <span className="ml-2 text-lg font-bold text-primary-dark">{pricesLoading ? "..." : `${subtotal} ₾`}</span>
+                <span className="ml-2 text-lg font-bold text-primary-dark">{pricesLoading ? "..." : `${subtotal} ${currency}`}</span>
                 {invalid && <p className="text-xs text-red-600">{priceMissing ? t("priceMissing") : t("requiredMissing")}</p>}
               </div>
-              <button onClick={() => setStep("pay")} disabled={!canProceedToPayment} className="rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-white hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
-                {t("continueToPayment")} →
+              {register.isError && <span role="alert" className="text-xs text-red-700">{tf("unavailable")}</span>}
+              <button onClick={() => { setStep("pay"); if (fiscal) void submitVisit(); }} disabled={!canProceedToPayment || !register.data || register.isError} className="rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-white hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
+                {fiscal ? tf("save") : t("continueToPayment")} →
               </button>
             </div>
           </div>
@@ -797,6 +822,7 @@ export function VisitBuilder({
 type VisitT = ReturnType<typeof useTranslations<"visit">>;
 
 interface ProcedureCardProps {
+  currency: string;
   proc: ProcedureEntry;
   form: ProcedureForm | undefined;
   expanded: boolean;
@@ -809,7 +835,7 @@ interface ProcedureCardProps {
   pricesLoading: boolean;
 }
 
-function ProcedureCard({ proc, form, expanded, onToggle, onPrice, onValue, onRemove, locale, t, pricesLoading }: ProcedureCardProps) {
+function ProcedureCard({ currency, proc, form, expanded, onToggle, onPrice, onValue, onRemove, locale, t, pricesLoading }: ProcedureCardProps) {
   const missing = missingFields(proc, form);
   // While the price list loads it may still fill the field: don't flag it yet.
   const badPrice = !pricesLoading && priceProblem(proc.price) !== null;
@@ -835,7 +861,7 @@ function ProcedureCard({ proc, form, expanded, onToggle, onPrice, onValue, onRem
             aria-invalid={badPrice}
             className={`w-24 rounded-lg border px-2 py-1.5 text-right text-sm ${badPrice ? "border-red-400" : "border-gray-200"}`}
           />
-          <span className="text-sm text-foreground-muted">₾</span>
+          <span className="text-sm text-foreground-muted">{currency}</span>
         </div>
         <button onClick={onRemove} aria-label={t("remove")} className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-muted/50 hover:bg-red-50 hover:text-red-600 cursor-pointer">×</button>
       </div>

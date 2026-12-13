@@ -306,6 +306,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/admin-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Clinic admin mode status */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.AdminModeStatus"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Leave admin mode */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/admin-mode/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the admin-mode code */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.AdminCodeResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/admin-mode/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unlock admin mode with the code */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Code */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.AdminUnlockRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.AdminModeStatus"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.AdminUnlockError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/change-password": {
         parameters: {
             query?: never;
@@ -346,6 +506,97 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register a clinic device for PIN sign-in */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Existing device token to renew */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.DeviceRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.DeviceResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Vets who can sign in with a PIN on this device */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Device token */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.DeviceStaffRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.DeviceStaffResponse"];
                     };
                 };
                 /** @description Unauthorized */
@@ -626,7 +877,70 @@ export interface paths {
             };
         };
         post?: never;
-        delete?: never;
+        /** Delete the signed-in owner account */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Current password and explicit confirmation */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.DeleteAccountRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: boolean;
+                        };
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -812,6 +1126,162 @@ export interface paths {
                 };
                 /** @description Internal Server Error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own PIN status */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.PinStatusResponse"];
+                    };
+                };
+            };
+        };
+        /** Set own PIN */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Current password and new 4-digit PIN */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.SetPinRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.PinStatusResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Remove own PIN */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/pin-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in with a PIN on a clinic device */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Device token, vet and PIN */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.PinLoginRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.LoginResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.PinErrorResponse"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1049,6 +1519,149 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/owner/home-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home procedure reminders across the owner's pets */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.HomeReminderItem"][];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/owner/pet-transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List transfer requests for the signed-in owner */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.PetTransferInboxItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/owner/pet-transfers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept, decline or cancel a pet transfer request */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Transfer request ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Decision */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.PetTransferDecision"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/owner/pets": {
         parameters: {
             query?: never;
@@ -1229,7 +1842,39 @@ export interface paths {
             };
         };
         post?: never;
-        delete?: never;
+        /** Owner removes a pet from the app (record is kept) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Pet ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -1958,6 +2603,218 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/owner/pets/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request transfer of a pet to another owner */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Pet ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Recipient */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.TransferPetRequest"];
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.TransferPetResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/owner/pets/{id}/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the pet's free trial */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Pet ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.StartTrialResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/owner/transfer-recipient": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Look up a pet transfer recipient by personal ID */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Recipient personal ID */
+                    personal_id: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.TransferRecipientResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/owner/visits": {
         parameters: {
             query?: never;
@@ -2014,7 +2871,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Search by name, phone, email */
+                    /** @description Search by owner or pet name, phone, email, personal ID */
                     search?: string;
                     /** @description Page number */
                     page?: number;
@@ -2095,7 +2952,71 @@ export interface paths {
                 };
             };
         };
-        put?: never;
+        /** Update owner card */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Owner personal ID */
+                    personalId: string;
+                };
+                cookie?: never;
+            };
+            /** @description Fields to change */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.UpdateOwnerRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.OwnerWithPets"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -2586,6 +3507,223 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which clinic and vet photos exist */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.PhotoIndexResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/photos/clinic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Clinic photo */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        /** Upload clinic photo */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: components["requestBodies"]["putPhotosClinic"];
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /** Remove clinic photo */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/photos/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload own photo */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: components["requestBodies"]["putPhotosClinic"];
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /** Remove own photo */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/photos/members/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vet photo */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Member id */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": components["schemas"]["internal_handlers.ErrorResponse"];
                     };
                 };
             };
@@ -3576,6 +4714,238 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shop/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List stock */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ProductResponse"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Add product to stock */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Product */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.ProductRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ProductResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shop/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update product in stock */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Product ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Fields to change */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.UpdateProductRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ProductResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Delete product from stock */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Product ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shop/realize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sell from stock */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Product, units and payment */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.RealizeRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ShopResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shop/{id}": {
         parameters: {
             query?: never;
@@ -3724,6 +5094,59 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/{id}/admin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Make a vet a clinic admin */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Vet ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Admin flag */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.StaffAdminRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.StaffResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -3909,6 +5332,69 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["internal_handlers.MonthlyClinicStats"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/clinic/range": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get clinic statistics for a date range */
+        get: {
+            parameters: {
+                query: {
+                    /** @description First day (YYYY-MM-DD) */
+                    from: string;
+                    /** @description Last day (YYYY-MM-DD) */
+                    to: string;
+                    /** @description Comma-separated procedure types */
+                    tp?: string;
+                    /** @description Clinic code (admin only) */
+                    clinic?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.RangeClinicStats"];
                     };
                 };
                 /** @description Bad Request */
@@ -4294,6 +5780,21 @@ export interface components {
             code: string;
             expires_at: string;
         };
+        "internal_handlers.AdminCodeResponse": {
+            email?: string;
+            expires_at?: string;
+            phone?: string;
+            sent_email?: boolean;
+            sent_sms?: boolean;
+        };
+        "internal_handlers.AdminModeStatus": {
+            email?: string;
+            phone?: string;
+            /** @description owner, admin, platform, or "" for a vet who cannot unlock. */
+            role?: string;
+            unlocked?: boolean;
+            unlocked_until?: string;
+        };
         "internal_handlers.AdminStats": {
             active_accounts: number;
             payment_tiers: components["schemas"]["internal_handlers.PaymentTier"][];
@@ -4304,6 +5805,14 @@ export interface components {
             total_owners: number;
             total_pets: number;
             total_vets: number;
+        };
+        "internal_handlers.AdminUnlockError": {
+            attempts_left?: number;
+            code?: string;
+            error?: string;
+        };
+        "internal_handlers.AdminUnlockRequest": {
+            code: string;
         };
         "internal_handlers.AllergyResponse": {
             comment: string;
@@ -4335,9 +5844,13 @@ export interface components {
         };
         "internal_handlers.CalendarItem": {
             date: string;
+            /** @description procedure id */
+            id: string;
             name: string;
             petId: string;
             petName: string;
+            /** @description the full record, as the history endpoint shows it */
+            procedure?: components["schemas"]["internal_handlers.OwnerProcedureItem"];
             type: string;
         };
         "internal_handlers.CertificateOwner": {
@@ -4436,6 +5949,13 @@ export interface components {
             name: string;
             /** @description defaults to today */
             start_date?: string;
+            /**
+             * @description Times are the dose times ("HH:MM"), one per dose. Optional: evenly
+             *     spread defaults are used when omitted.
+             */
+            times?: string[];
+            /** @description TimesPerDay is the number of doses a day (1–6, default 1). */
+            times_per_day?: number;
         };
         "internal_handlers.CreatePetRequest": {
             address?: string;
@@ -4551,6 +6071,34 @@ export interface components {
             date?: string;
             total?: string;
         };
+        "internal_handlers.DeleteAccountRequest": {
+            confirm?: boolean;
+            current_password: string;
+        };
+        "internal_handlers.DeviceRequest": {
+            /**
+             * @description The browser's current device token, if it has one: it is renewed
+             *     instead of a new one being issued.
+             */
+            device_token?: string;
+        };
+        "internal_handlers.DeviceResponse": {
+            device_token?: string;
+            expires_at?: string;
+        };
+        "internal_handlers.DeviceStaffMember": {
+            first_name?: string;
+            has_pin?: boolean;
+            id?: number;
+            locked?: boolean;
+        };
+        "internal_handlers.DeviceStaffRequest": {
+            device_token: string;
+        };
+        "internal_handlers.DeviceStaffResponse": {
+            clinic_name?: string;
+            staff?: components["schemas"]["internal_handlers.DeviceStaffMember"][];
+        };
         "internal_handlers.EctoOptionsResponse": {
             collars: components["schemas"]["internal_handlers.SelectOption"][];
             drops: components["schemas"]["internal_handlers.SelectOption"][];
@@ -4591,13 +6139,32 @@ export interface components {
             days: number;
             /** @description "YYYY-MM-DD HH:MM", newest first */
             done: string[];
+            /** @description marks made today (Georgia) */
+            done_today: number;
             end_date: string;
             id: number;
             name: string;
             start_date: string;
+            /** @description "HH:MM", one per dose */
+            times: string[];
+            times_per_day: number;
+        };
+        "internal_handlers.HomeReminderItem": {
+            end_date: string;
+            id: number;
+            name: string;
+            pet_id: string;
+            pet_name: string;
+            start_date: string;
+            times: string[];
         };
         "internal_handlers.LoginRequest": {
+            /**
+             * @description Email is the sign-in identifier: an email address, or — when it has
+             *     no "@" — the account's personal ID (memberlogin_members.last_name).
+             */
             email: string;
+            mfa_code?: string;
             password: string;
         };
         "internal_handlers.LoginResponse": {
@@ -4721,6 +6288,14 @@ export interface components {
             subscriptionExpiry?: string;
             /** @description "active", "expired", "unregistered" */
             subscriptionStatus: string;
+            /**
+             * @description TrialAvailable: the owner can start their one free trial on this
+             *     pet (see StartTrial). TrialMonths is its length; TrialDays is the same
+             *     length in days for a trial started today.
+             */
+            trialAvailable?: boolean;
+            trialDays?: number;
+            trialMonths?: number;
             uuid: string;
             vet: string;
         };
@@ -4774,6 +6349,18 @@ export interface components {
             /** @description raw column value (id or free-text) */
             vetName: string;
         };
+        "internal_handlers.OwnerSummary": {
+            /**
+             * @description Currency of the amounts: "RUB" at a clinic with a fiscal register,
+             *     otherwise "GEL".
+             */
+            currency?: string;
+            debt?: string;
+            firstVisit?: string;
+            lastVisit?: string;
+            paid?: string;
+            procedures?: number;
+        };
         "internal_handlers.OwnerTestResult": {
             /** @description human-readable test name (Georgian) */
             label: string;
@@ -4810,14 +6397,30 @@ export interface components {
             vetName: string;
         };
         "internal_handlers.OwnerWithPets": {
+            /** @description The caller's clinic's own card fields and visit summary. */
+            address?: string;
+            discount?: number;
             email: string;
+            /**
+             * @description HasAccount: the owner signed up in the app, so their name and
+             *     contacts are theirs to change, not the clinic's.
+             */
+            hasAccount?: boolean;
             name: string;
+            notes?: string;
             personalId: string;
             petCount: number;
+            /**
+             * @description PetNames lists the owner's pets, newest first, in list and search
+             *     results so a clinic can recognise the owner by the animal's name.
+             */
+            petNames?: string[];
             pets: components["schemas"]["internal_handlers.PetListItem"][];
             phone: string;
+            summary?: components["schemas"]["internal_handlers.OwnerSummary"];
         };
         "internal_handlers.PackageResponse": {
+            apple_product_id?: string;
             duration: number;
             id: number;
             name: string;
@@ -4858,9 +6461,12 @@ export interface components {
             code: string;
             color: string;
             date?: string;
+            died?: boolean;
+            diedOn?: string;
             id: string;
             medicalRecords: components["schemas"]["internal_handlers.MedicalRecord"][];
             name: string;
+            notes?: string;
             ownerEmail: string;
             ownerName: string;
             ownerPersonalId: string;
@@ -4871,6 +6477,12 @@ export interface components {
             uuid: string;
             variety: string;
             vet: string;
+            /**
+             * @description Card fields from vetapp_private (migration 035). Weight in kg as a
+             *     decimal string, "" when not recorded. Notes are the caller's
+             *     clinic's own.
+             */
+            weight?: string;
         };
         "internal_handlers.PetListItem": {
             birth?: string;
@@ -4883,6 +6495,39 @@ export interface components {
             ownerPhone: string;
             sex: string;
             species: string;
+        };
+        "internal_handlers.PetTransferDecision": {
+            /** @enum {string} */
+            action: "accept" | "decline" | "cancel";
+        };
+        "internal_handlers.PetTransferInboxItem": {
+            created_at?: string;
+            id?: number;
+            incoming?: boolean;
+            pet_name?: string;
+            recipient_name?: string;
+            sender_name?: string;
+            status?: string;
+        };
+        "internal_handlers.PhotoIndexResponse": {
+            clinic?: number;
+            members?: {
+                [key: string]: number;
+            };
+        };
+        "internal_handlers.PinErrorResponse": {
+            attempts_left?: number;
+            code?: string;
+            error?: string;
+        };
+        "internal_handlers.PinLoginRequest": {
+            device_token: string;
+            pin: string;
+            user_id: number;
+        };
+        "internal_handlers.PinStatusResponse": {
+            has_pin?: boolean;
+            locked?: boolean;
         };
         "internal_handlers.PriceResponse": {
             id: number;
@@ -4923,11 +6568,21 @@ export interface components {
             tp?: number;
             tpname?: string;
         };
+        "internal_handlers.ProductRequest": {
+            name: string;
+            quantity?: number;
+            unitPrice: string;
+        };
+        "internal_handlers.ProductResponse": {
+            id: number;
+            name: string;
+            quantity: number;
+            unitPrice: string;
+        };
         "internal_handlers.PublicPetInfo": {
             birth?: string;
             breed?: string;
             castrated?: boolean;
-            chip?: string;
             color?: string;
             id?: string;
             name?: string;
@@ -4945,23 +6600,55 @@ export interface components {
         };
         "internal_handlers.PublicProcedureItem": {
             date?: string;
-            diagnosis?: string;
             id?: string;
             name?: string;
             nextDate?: string;
-            notes?: string;
-            vetName?: string;
+        };
+        "internal_handlers.RangeBucket": {
+            count: number;
+            period: string;
+            total: string;
+        };
+        "internal_handlers.RangeClinicStats": {
+            /** @description Breakdown is per day for ranges up to 92 days, per month beyond. */
+            breakdown: components["schemas"]["internal_handlers.RangeBucket"][];
+            byMonth?: boolean;
+            count: number;
+            from: string;
+            /** @description Procedures are the selected types (all when none were given). */
+            procedures: components["schemas"]["internal_handlers.RangeProcedure"][];
+            to: string;
+            total: string;
+            /** @description Types lists every type recorded in the range, for the filter. */
+            types: components["schemas"]["internal_handlers.RangeProcedure"][];
+        };
+        "internal_handlers.RangeProcedure": {
+            count: number;
+            total: string;
+            tp: string;
+            tpname: string;
+        };
+        "internal_handlers.RealizeRequest": {
+            comment?: string;
+            date: string;
+            /** @enum {string} */
+            method?: "card" | "cash";
+            productId: number;
+            quantity: number;
         };
         "internal_handlers.RecordPaymentRequest": {
-            /** @description Amount in GEL */
+            /** @description Amount in GEL (the whole payment) */
             amount: string;
+            card_amount?: string;
+            /** @description Mixed payments only: the cash and card parts; they must add up to Amount. */
+            cash_amount?: string;
             /** @description Payment date; defaults to today */
             date?: string;
             /**
-             * @description card or cash
+             * @description card, cash, or mixed (part of each)
              * @enum {string}
              */
-            method: "card" | "cash";
+            method: "card" | "cash" | "mixed";
             /** @description Owner personal ID */
             owner?: string;
             /** @description Procedures to mark paid; empty = all of the pet's unpaid items that day */
@@ -5026,6 +6713,10 @@ export interface components {
             label: string;
             value: string;
         };
+        "internal_handlers.SetPinRequest": {
+            current_password: string;
+            pin: string;
+        };
         "internal_handlers.SexCount": {
             count: number;
             sex: string;
@@ -5041,10 +6732,16 @@ export interface components {
             method?: string;
             name: string;
             price: string;
+            /** @description Set on sales made from stock (Realize): the product and units. */
+            productId?: number;
+            quantity?: number;
         };
         "internal_handlers.SpeciesCount": {
             count: number;
             species: string;
+        };
+        "internal_handlers.StaffAdminRequest": {
+            admin?: boolean;
         };
         "internal_handlers.StaffResponse": {
             email: string;
@@ -5052,13 +6749,40 @@ export interface components {
             id: number;
             last_name: string;
             phone: string;
+            /** @description owner, admin, or empty for a regular vet (see admin_mode.go). */
+            role?: string;
             status: string;
+        };
+        "internal_handlers.StartTrialResponse": {
+            /** @description Expiry is the last day of the trial, YYYY-MM-DD. */
+            expiry: string;
+            message: string;
+        };
+        "internal_handlers.TransferPetRequest": {
+            personal_id: string;
+        };
+        "internal_handlers.TransferPetResponse": {
+            message: string;
+            recipient_name: string;
+            request_id?: number;
+        };
+        "internal_handlers.TransferRecipientResponse": {
+            name: string;
+            personal_id: string;
         };
         "internal_handlers.UpdateMeRequest": {
             address?: string;
             city?: string;
             country_id?: number;
             first_name?: string;
+            phone?: string;
+        };
+        "internal_handlers.UpdateOwnerRequest": {
+            address?: string;
+            discount?: number;
+            email?: string;
+            name?: string;
+            notes?: string;
             phone?: string;
         };
         "internal_handlers.UpdatePetRequest": {
@@ -5068,16 +6792,31 @@ export interface components {
             chipd?: string;
             color?: string;
             date?: string;
+            died?: boolean;
+            diedOn?: string;
             email?: string;
             first_name?: string;
             name?: string;
+            notes?: string;
             pet?: string;
             phone?: string;
             sex?: string;
             uuid?: string;
             variety?: string;
+            /**
+             * @description Card fields (migration 035). Weight "" clears it; Died false
+             *     clears the date of death; Notes are the caller's clinic's.
+             */
+            weight?: string;
+        };
+        "internal_handlers.UpdateProductRequest": {
+            name?: string;
+            quantity?: number;
+            unitPrice?: string;
         };
         "internal_handlers.UserResponse": {
+            account_deletion_available?: boolean;
+            account_deletion_request_available?: boolean;
             address?: string;
             city?: string;
             company_name: string;
@@ -5206,6 +6945,17 @@ export interface components {
     responses: never;
     parameters: never;
     requestBodies: {
+        putPhotosClinic: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG, at most 1 MiB
+                     */
+                    file: string;
+                };
+            };
+        };
         /** @description Fields to update */
         Body: {
             content: {

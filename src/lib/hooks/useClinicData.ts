@@ -46,13 +46,13 @@ export function usePetDetail(petId: string | null, ownerProof?: string) {
   });
 }
 
-export function useOwners(page: number, pageSize: number, search: string) {
+export function useOwners(page: number, pageSize: number, search: string, enabled = true) {
   const token = getToken();
   return useQuery<PaginatedResponse<Owner>>({
     queryKey: ["clinic-owners", page, pageSize, search],
     queryFn: () =>
       fetchJson(`/owners${qs({ page, pageSize, search })}`),
-    enabled: !!token,
+    enabled: !!token && enabled,
     staleTime: 5 * 60 * 1000,
     placeholderData: keepPreviousData,
   });

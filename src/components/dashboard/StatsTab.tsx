@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useClinicStats } from "@/lib/hooks/useClinicData";
+import { FiscalLedger, useRegister } from "./FiscalCheckout";
 import { DailyRevenueSection } from "./DailyRevenueSection";
 import { ProcedureStatsSection } from "./ProcedureStatsSection";
 import {
@@ -21,6 +22,7 @@ import {
    ═══════════════════════════════════════════ */
 export function StatsTab() {
   const t = useTranslations("clinic");
+  const register = useRegister();
   const { data: stats, isLoading } = useClinicStats();
 
   if (isLoading || !stats) {
@@ -32,11 +34,12 @@ export function StatsTab() {
 
   return (
     <div className="space-y-5 animate-results-in">
-      {/* ── Daily Revenue ── */}
-      <DailyRevenueSection />
-
-      {/* ── Filtered by period and procedures ── */}
-      <ProcedureStatsSection />
+      {register.data?.enabled ? <FiscalLedger /> : register.data && (
+        <>
+          <DailyRevenueSection />
+          <ProcedureStatsSection />
+        </>
+      )}
 
       {/* ── Row 1: Summary Cards ── */}
       <div className="grid grid-cols-3 gap-3">

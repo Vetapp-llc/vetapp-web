@@ -5,11 +5,13 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { navigatePortal, notifySessionChanged } from "@/lib/utils/session";
+import { PinQuickLogin } from "@/components/layout/pin-quick-login";
 
 type LoginState = { error: string; mfa: boolean };
 
 export default function LoginPage() {
   const t = useTranslations("login");
+  const tp = useTranslations("pin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -81,7 +83,21 @@ export default function LoginPage() {
             {t("subtitle")}
           </p>
 
-          <form action={action} className="mt-8 space-y-5">
+          {/* On a clinic computer, vets can switch in with their PIN. */}
+          <div className="mt-6">
+            <PinQuickLogin
+              title={tp("quickTitle")}
+              after={
+                <div className="mt-6 flex items-center gap-3 text-xs text-foreground-muted/50">
+                  <span className="h-px flex-1 bg-gray-200" />
+                  {tp("orPassword")}
+                  <span className="h-px flex-1 bg-gray-200" />
+                </div>
+              }
+            />
+          </div>
+
+          <form action={action} className="mt-6 space-y-5">
             {/* Email / Username */}
             <div>
               <label

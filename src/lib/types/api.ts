@@ -27,7 +27,9 @@ export type CreatePetRequest = Schemas["internal_handlers.CreatePetRequest"];
 export type MedicalRecord = Schemas["internal_handlers.MedicalRecord"];
 export type CertificateResponse = Schemas["internal_handlers.CertificateResponse"];
 
-export type Owner = Omit<Schemas["internal_handlers.OwnerWithPets"], "pets">;
+// petNames: the owner's pets (only the matching ones in a search), newest
+// first. Added to the Go response after the types were generated.
+export type Owner = Omit<Schemas["internal_handlers.OwnerWithPets"], "pets"> & { petNames?: string[] };
 export type OwnerWithPets = Schemas["internal_handlers.OwnerWithPets"];
 
 export type ClinicStats = Schemas["internal_handlers.ClinicStats"];

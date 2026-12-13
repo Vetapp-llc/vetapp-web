@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isSameOrigin, portalJSON, portalSession, setPortalCookie } from "@/lib/utils/portal-cookie";
+import { DEVICE_COOKIE, isSameOrigin, portalJSON, portalSession, setDeviceCookie, setPortalCookie } from "@/lib/utils/portal-cookie";
 
 const GO_API = process.env.NEXT_PUBLIC_API_URL!;
 
@@ -44,9 +44,33 @@ export async function POST(request: NextRequest) {
     if (!session) return portalJSON({ message: "Clinic or administrator account required" }, 403);
     const response = portalJSON({ ok: true });
     setPortalCookie(response, token, session.expiresAt);
+    // A clinic sign-in with the password makes this browser a clinic
+    // computer, where the clinic's vets can then switch in with a PIN.
+    if (session.clinic?.groupId === "2") {
+      await registerDevice(token, request.cookies.get(DEVICE_COOKIE)?.value ?? "", response);
+    }
     return response;
   } catch {
     console.error("Portal sign-in unavailable");
     return portalJSON({ message: "Server error" }, 502);
+  }
+}
+
+async function registerDevice(token: string, current: string, response: NextResponse) {
+  try {
+    const res = await fetch(`${GO_API}/api/auth/device`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ device_token: current }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const expiresAt = Date.parse(data.expires_at);
+    if (typeof data.device_token === "string" && data.device_token && !isNaN(expiresAt)) {
+      setDeviceCookie(response, data.device_token, expiresAt);
+    }
+  } catch {
+    // PIN sign-in is a convenience; the password sign-in still succeeded.
   }
 }

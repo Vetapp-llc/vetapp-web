@@ -3,22 +3,41 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 export type ViewId =
-  | "home" | "stats" | "pets" | "owners" | "wideSearch"
+  | "home" | "stats" | "patients"
   | "shop" | "prices" | "staff" | "appointments" | "promo" | "account";
 
 interface DashboardViewContextValue {
   view: ViewId;
   setView: (v: ViewId) => void;
+  /** Changes on every resetHome(); the dashboard remounts its page on it. */
+  homeKey: number;
+  /** Go home and drop all page state (search, open modals). */
+  resetHome: () => void;
+  /**
+   * Show a view without touching history: for the pet and owner pages,
+   * which navigate to the dashboard themselves.
+   */
+  showView: (v: ViewId) => void;
+  /** The home search term, kept while the vet looks at a pet or owner. */
+  homeSearch: string;
+  setHomeSearch: (v: string) => void;
 }
 
 const DashboardViewContext = createContext<DashboardViewContextValue>({
   view: "home",
   setView: () => {},
+  homeKey: 0,
+  resetHome: () => {},
+  showView: () => {},
+  homeSearch: "",
+  setHomeSearch: () => {},
 });
 
 export function DashboardViewProvider({ children }: { children: React.ReactNode }) {
   const [view, setViewState] = useState<ViewId>("home");
   const current = useRef<ViewId>("home");
+  const [homeKey, setHomeKey] = useState(0);
+  const [homeSearch, setHomeSearch] = useState("");
 
   // A view opened from home is a history entry, so the browser / phone
   // Back button returns home instead of leaving the dashboard. Switching
@@ -37,6 +56,21 @@ export function DashboardViewProvider({ children }: { children: React.ReactNode 
     setViewState(v);
   }, []);
 
+  const resetHome = useCallback(() => {
+    setView("home");
+    setHomeSearch("");
+    setHomeKey((k) => k + 1);
+  }, [setView]);
+
+  const showView = useCallback((v: ViewId) => {
+    current.current = v;
+    setViewState(v);
+    if (v === "home") {
+      setHomeSearch("");
+      setHomeKey((k) => k + 1);
+    }
+  }, []);
+
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       const v = (e.state?.vetappView as ViewId | undefined) ?? "home";
@@ -48,7 +82,7 @@ export function DashboardViewProvider({ children }: { children: React.ReactNode 
   }, []);
 
   return (
-    <DashboardViewContext.Provider value={{ view, setView }}>
+    <DashboardViewContext.Provider value={{ view, setView, homeKey, resetHome, showView, homeSearch, setHomeSearch }}>
       {children}
     </DashboardViewContext.Provider>
   );

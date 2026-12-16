@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 export type ViewId =
-  | "home" | "stats" | "patients"
+  | "home" | "reminders" | "expenses" | "help"
+  | "stats" | "patients"
   | "shop" | "prices" | "staff" | "appointments" | "promo" | "account";
 
 interface DashboardViewContextValue {

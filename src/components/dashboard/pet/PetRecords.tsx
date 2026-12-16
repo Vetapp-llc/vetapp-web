@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { localizeProcedureType } from "@/lib/utils/localize";
 import { useProcedureForms, type ProcedureForm } from "@/lib/hooks/useProcedureData";
 import {
-  usePetProcedures, useUnpaidProcedures, useProcedureFiles, useStaff, useInvalidatePet, type ProcedureRow,
+  usePetFiles, usePetProcedures, useUnpaidProcedures, useProcedureFiles, useStaff, useInvalidatePet, type ProcedureRow,
 } from "@/lib/hooks/useClinicFeatures";
 import { FiscalCheckout, FiscalSlip, useRegister } from "../FiscalCheckout";
 import { Pagination } from "../Pagination";
@@ -22,6 +22,7 @@ const PRICE_RE = /^\d{1,9}(\.\d{1,2})?$/;
 function recordValues(r: ProcedureRow): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(r)) if (typeof v === "string") out[k] = v;
+  if (r.tp === 115) out.chip = r.coment;
   return out;
 }
 
@@ -60,7 +61,7 @@ function groupByDay(records: ProcedureRow[]): DayGroup[] {
   return groups;
 }
 
-export function PetRecords({ petId, species }: { petId: string; species: string }) {
+export function PetRecords({ petId, species, focus, filter, neuteringLabel }: { filter?: number | "lab"; petId: string; species: string; focus?: ProcedureRow; neuteringLabel: string }) {
   const t = useTranslations("features");
   const tv = useTranslations("visit");
   const locale = useLocale();
@@ -68,7 +69,7 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
   const currency = register.data?.enabled ? "₽" : "₾";
   const tf = useTranslations("fiscal");
   const [page, setPage] = useState(1);
-  const { data, isLoading, error } = usePetProcedures(petId, page);
+  const { data, isLoading, error } = usePetProcedures(petId, page, filter);
   // Unpaid items come from their own query: a page of history must never
   // decide the balance (an old unpaid item can sit behind newer paid ones).
   const { data: unpaidData } = useUnpaidProcedures(petId);
@@ -101,8 +102,8 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
 
   return (
     <div className="space-y-3">
-      {register.isError && <Notice>{tf("unavailable")}</Notice>}
-      {register.data?.enabled && !!register.data.receipts?.length && (
+      {!filter && register.isError && <Notice>{tf("unavailable")}</Notice>}
+      {!filter && register.data?.enabled && !!register.data.receipts?.length && (
         <details open={historyOpen ?? register.data.busy} onToggle={(e) => setHistoryOpen(e.currentTarget.open)} className="space-y-2">
           <summary className="cursor-pointer text-sm font-semibold text-primary-dark">{tf("history")}</summary>
           {register.data.receipts.map((r) => <FiscalSlip key={r.id} receipt={r} register={register.data?.enabled ? register.data : undefined} />)}
@@ -110,7 +111,7 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
       )}
       {actionError && <Notice>{actionError}</Notice>}
 
-      {unpaid.length > 0 && (
+      {!filter && unpaid.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
           <div className="text-sm text-amber-900">
             <b>{t("unpaidItems")}:</b> {unpaidData?.total ?? unpaid.length} · {unpaid.reduce((s, r) => s + (parseFloat(r.price) || 0), 0)} {currency}
@@ -159,12 +160,13 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
                     <RecordItem
                       key={r.id}
                       currency={currency}
+                      title={r.tp === 110 ? neuteringLabel : localizeProcedureType(r.tpname, locale)}
+                      focused={focus?.id === r.id}
                       record={r}
                       petId={petId}
                       form={formFor(forms, r.tp)}
                       vetName={vets.length > 1 ? vetName(r.vetname) : ""}
                       hidden={Object.keys(day.shared)}
-                      locale={locale}
                       onEdit={() => setEditing(r)}
                       onDelete={() => remove(r)}
                     />
@@ -208,9 +210,11 @@ export function PetRecords({ petId, species }: { petId: string; species: string 
 }
 
 function RecordItem({
-  currency, record: r, petId, form, vetName, hidden, locale, onEdit, onDelete,
+  currency, record: r, title, focused, petId, form, vetName, hidden, onEdit, onDelete,
 }: {
   currency: string;
+  title: string;
+  focused: boolean;
   record: ProcedureRow;
   petId: string;
   form: ProcedureForm | undefined;
@@ -218,14 +222,20 @@ function RecordItem({
   vetName: string;
   /** Columns the day block already shows. */
   hidden: string[];
-  locale: string;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   const t = useTranslations("features");
   const tv = useTranslations("visit");
   const tf = useTranslations("fiscal");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(focused);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focused) {
+      button.current?.focus({ preventScroll: true });
+      button.current?.scrollIntoView({ block: "center" });
+    }
+  }, [focused]);
   const paid = r.phone === "1";
   const values = recordValues(r);
   const shown = (form?.fields ?? []).filter(
@@ -234,11 +244,11 @@ function RecordItem({
 
   return (
     <div>
-      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer">
+      <button ref={button} aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-primary-dark">{localizeProcedureType(r.tpname, locale)}</span>
-            {r.vac && <span className="truncate text-xs text-foreground-muted/60">{r.vac}</span>}
+            <span className="text-sm font-semibold text-primary-dark">{title}</span>
+            {r.tp !== 110 && r.vac && <span className="truncate text-xs text-foreground-muted/60">{r.vac}</span>}
             {r.company === "RUB-refunded"
               ? <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">{tf("reversed")}</span>
               : <PaidBadge paid={paid} paidLabel={t("paid")} unpaidLabel={t("unpaid")} />}
@@ -277,6 +287,47 @@ function RecordItem({
   );
 }
 
+async function downloadFile(base: string, id: number) {
+  const res = await apiRequest<{ url: string }>("GET", `${base}/${id}`);
+  window.open(res.url, "_blank", "noopener");
+}
+
+export function PetFiles({ petId }: { petId: string }) {
+  const t = useTranslations("features");
+  const locale = useLocale();
+  const [page, setPage] = useState(1);
+  const [failure, setFailure] = useState("");
+  const { data, isLoading, error } = usePetFiles(petId, page);
+  if (isLoading) return <p className="text-sm text-foreground-muted">{t("loading")}</p>;
+  if (error) return <Notice>{error.message}</Notice>;
+  if (!data?.data.length) return <Empty>{t("none")}</Empty>;
+
+  return (
+    <div className="space-y-3">
+      {failure && <Notice>{failure}</Notice>}
+      <ul className="divide-y divide-gray-100">
+        {data.data.map(file => (
+          <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+            <button type="button" className="min-w-0 cursor-pointer text-left font-semibold text-primary hover:underline [overflow-wrap:anywhere]"
+              onClick={async () => {
+                setFailure("");
+                try {
+                  await downloadFile(`/pets/${petId}/procedures/${file.procedureId}/files`, file.id);
+                } catch (e) {
+                  setFailure(e instanceof Error ? e.message : t("error"));
+                }
+              }}>
+              {file.fileName}
+            </button>
+            <span className="text-foreground-muted">{file.date} · {localizeProcedureType(file.tpname, locale)}</span>
+          </li>
+        ))}
+      </ul>
+      {data.totalPages > 1 && <Pagination page={page} totalPages={data.totalPages} onPageChange={setPage} />}
+    </div>
+  );
+}
+
 function RecordFiles({ petId, procId }: { petId: string; procId: number }) {
   const t = useTranslations("features");
   const { data: files, refetch } = useProcedureFiles(petId, procId);
@@ -303,8 +354,7 @@ function RecordFiles({ petId, procId }: { petId: string; procId: number }) {
 
   const openFile = async (id: number) => {
     try {
-      const res = await apiRequest<{ url: string }>("GET", `${base}/${id}`);
-      window.open(res.url, "_blank", "noopener");
+      await downloadFile(base, id);
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("error"));
     }

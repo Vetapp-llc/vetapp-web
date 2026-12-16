@@ -3471,6 +3471,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pets/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List patient attachments */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page number */
+                    page?: number;
+                    /** @description Rows per page */
+                    pageSize?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Pet ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.PaginatedResponse"] & {
+                            data?: components["schemas"]["internal_handlers.PetFileResponse"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pets/{id}/history": {
         parameters: {
             query?: never;
@@ -3957,6 +4003,8 @@ export interface paths {
                     pet_id?: string;
                     /** @description Procedure type code */
                     tp?: number;
+                    /** @description Procedure group */
+                    category?: "lab";
                     /** @description Page number (default 1) */
                     page?: number;
                     /** @description Rows per page (default 50, max 200) */
@@ -6397,6 +6445,7 @@ export interface components {
             vetName: string;
         };
         "internal_handlers.OwnerWithPets": {
+            additionalPhones?: string[];
             /** @description The caller's clinic's own card fields and visit summary. */
             address?: string;
             discount?: number;
@@ -6483,6 +6532,13 @@ export interface components {
              *     clinic's own.
              */
             weight?: string;
+        };
+        "internal_handlers.PetFileResponse": {
+            date?: string;
+            fileName?: string;
+            id?: number;
+            procedureId?: number;
+            tpname?: string;
         };
         "internal_handlers.PetListItem": {
             birth?: string;
@@ -6778,6 +6834,7 @@ export interface components {
             phone?: string;
         };
         "internal_handlers.UpdateOwnerRequest": {
+            additionalPhones?: string[];
             address?: string;
             discount?: number;
             email?: string;

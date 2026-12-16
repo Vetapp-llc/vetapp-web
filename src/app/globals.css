@@ -19,11 +19,9 @@ body {
   min-height: 100%;
 }
 
-/* Clinics work on desktops, where the site read best at 125% browser
-   zoom. Sizes are in rem, so a larger root size scales the whole page the
-   same way; breakpoints stay on the browser's 16px. */
+/* Keep the existing scale outside the clinic workspace. */
 @media (min-width: 1024px) {
-  html {
+  html:not(:has([data-clinic-dashboard])) {
     font-size: 125%;
   }
 }

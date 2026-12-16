@@ -69,10 +69,10 @@ const GET = <T,>(path: string) => apiRequest<T>("GET", path);
 /* ─── Pet records ─── */
 
 /** One page of this clinic's records for the pet, newest first. */
-export function usePetProcedures(petId: string | null, page = 1) {
+export function usePetProcedures(petId: string | null, page = 1, tp?: number | "lab") {
   return useQuery<PaginatedResponse<ProcedureRow>>({
-    queryKey: ["pet-procedures", petId, "page", page],
-    queryFn: () => GET(`/procedures${qs({ pet_id: petId, page, pageSize: 50 })}`),
+    queryKey: ["pet-procedures", petId, "page", page, tp],
+    queryFn: () => GET(`/procedures${qs({ pet_id: petId, page, ...(tp === "lab" ? { category: tp } : { tp }), pageSize: 50 })}`),
     enabled: !!petId,
     placeholderData: keepPreviousData,
   });
@@ -118,6 +118,16 @@ export function useAllergies(petId: string | null, ownerProof?: string) {
     queryKey: ["allergies", petId],
     queryFn: () => GET(`/allergies${qs({ pet_id: petId, owner_id: ownerProof })}`),
     enabled: !!petId,
+  });
+}
+
+interface PetFile { id: number; procedureId: number; fileName: string; date: string; tpname: string }
+
+export function usePetFiles(petId: string, page: number) {
+  return useQuery<PaginatedResponse<PetFile>>({
+    queryKey: ["pet-files", petId, page],
+    queryFn: () => GET(`/pets/${petId}/files${qs({ page, pageSize: 30 })}`),
+    staleTime: 0,
   });
 }
 

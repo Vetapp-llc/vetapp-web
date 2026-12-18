@@ -1,6 +1,5 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useDashboardView } from "@/lib/context/DashboardViewContext";
@@ -12,7 +11,7 @@ export const sectionTitle = "text-[0.6875rem] font-bold uppercase tracking-wider
  * Back arrow and breadcrumb above a dashboard page. Back returns to where
  * the vet came from; a page opened from a link goes to the dashboard.
  */
-export function PageHeader({ crumbs, actions }: { actions?: React.ReactNode; crumbs: { label: string; href?: string }[] }) {
+export function PageHeader({ crumbs }: { crumbs: { label: string; href?: string }[] }) {
   const t = useTranslations("pages");
   const router = useRouter();
   const { setView } = useDashboardView();
@@ -21,7 +20,7 @@ export function PageHeader({ crumbs, actions }: { actions?: React.ReactNode; cru
     else router.push("/dashboard");
   };
   return (
-    <div className={actions ? "mb-2 flex flex-wrap items-center gap-2" : "mb-4 flex items-center gap-3"}>
+    <div className="mb-4 flex items-center gap-3">
       <button
         type="button"
         onClick={back}
@@ -33,7 +32,7 @@ export function PageHeader({ crumbs, actions }: { actions?: React.ReactNode; cru
           <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
         </svg>
       </button>
-      <nav aria-label={t("breadcrumb")} className="min-w-0 flex-1">
+      <nav aria-label={t("breadcrumb")} className="min-w-0">
         <ol className="flex flex-wrap items-center gap-1.5 text-sm">
           <li>
             <Link href="/dashboard" onClick={() => setView("patients")} className="text-foreground-muted hover:text-primary">
@@ -52,92 +51,29 @@ export function PageHeader({ crumbs, actions }: { actions?: React.ReactNode; cru
           ))}
         </ol>
       </nav>
-      {actions}
     </div>
   );
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange, label }: {
-  label?: string;
-  tabs: [T, string][]; value: T; onChange: (v: T) => void;
+export function Tabs<T extends string>({ tabs, value, onChange, center = false }: {
+  tabs: [T, string][]; value: T; onChange: (v: T) => void; center?: boolean;
 }) {
-  const t = useTranslations("pages");
-  const viewport = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
-
-  useLayoutEffect(() => {
-    const el = viewport.current!;
-    const row = el.firstElementChild as HTMLElement;
-    const update = () => {
-      const overflow = row.scrollWidth > el.parentElement!.clientWidth;
-      const left = overflow && el.scrollLeft > 1;
-      const right = overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-      setEdges(prev => prev.left === left && prev.right === right ? prev : { left, right });
-    };
-    const reveal = () => {
-      const selected = row.querySelector<HTMLElement>('[aria-selected="true"]');
-      if (selected) {
-        const start = selected.offsetLeft;
-        const end = start + selected.offsetWidth;
-        if (start < el.scrollLeft) el.scrollLeft = start;
-        else if (end > el.scrollLeft + el.clientWidth) el.scrollLeft = end - el.clientWidth;
-      }
-      update();
-    };
-    const observer = new ResizeObserver(reveal);
-    observer.observe(el);
-    observer.observe(row);
-    el.addEventListener("scroll", update);
-    reveal();
-    return () => {
-      observer.disconnect();
-      el.removeEventListener("scroll", update);
-    };
-  }, [value]);
-
-  function arrow(side: "left" | "right") {
-    const left = side === "left";
-    return (
-      <button type="button" disabled={!edges[side]} aria-label={t(left ? "scrollLeft" : "scrollRight")}
-        className="grid h-11 w-9 shrink-0 cursor-pointer place-items-center rounded-lg text-primary hover:bg-primary/5 disabled:cursor-default disabled:text-gray-300 disabled:hover:bg-transparent"
-        onClick={() => {
-          const el = viewport.current!;
-          el.scrollBy({ left: el.clientWidth * (left ? -0.75 : 0.75), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-        }}>
-        <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d={left ? "M12 5l-5 5 5 5" : "M8 5l5 5-5 5"} />
-        </svg>
-      </button>
-    );
-  }
-
-  const overflow = edges.left || edges.right;
   return (
-    <div className="mb-3 flex min-w-0 items-center border-b border-gray-200">
-      {overflow && arrow("left")}
-      <div ref={viewport} className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div role="tablist" aria-label={label ?? t("patientCard")} className="relative flex w-max gap-1">
-          {tabs.map(([id, label], index) => (
-            <button key={id} role="tab" type="button" aria-selected={value === id} tabIndex={value === id ? 0 : -1}
-              onClick={() => onChange(id)}
-              onKeyDown={event => {
-                const n = tabs.length;
-                const next = { ArrowLeft: (index + n - 1) % n, ArrowRight: (index + 1) % n, Home: 0, End: n - 1 }[event.key];
-                if (next === undefined) return;
-                event.preventDefault();
-                (event.currentTarget.parentElement!.children[next] as HTMLElement).focus({ preventScroll: true });
-                onChange(tabs[next][0]);
-              }}
-              className={`min-h-11 shrink-0 cursor-pointer whitespace-nowrap border-b-2 px-2 text-sm font-semibold outline-offset-[-3px] transition-colors @max-[380px]:text-xs ${
-                value === id ? "border-primary text-primary" : "border-transparent text-foreground-muted hover:text-primary-dark"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      {overflow && arrow("right")}
+    <div role="tablist" className={`mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-gray-100 bg-white p-1 [scrollbar-width:none] ${center ? "sm:justify-center" : ""}`}>
+      {tabs.map(([id, label]) => (
+        <button
+          key={id}
+          role="tab"
+          type="button"
+          aria-selected={value === id}
+          onClick={() => onChange(id)}
+          className={`shrink-0 rounded-xl px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+            value === id ? "bg-primary text-white shadow-sm" : "text-foreground-muted hover:bg-gray-50 hover:text-primary-dark"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

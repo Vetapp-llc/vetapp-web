@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { navigatePortal, notifySessionChanged } from "@/lib/utils/session";
-import { changeBranch } from "@/lib/hooks/useBranch";
 import { Avatar } from "@/components/ui/avatar";
 
 interface QuickVet { id: number; first_name: string; has_pin: boolean; locked: boolean }
@@ -28,10 +27,8 @@ export function PinQuickLogin({
   after?: ReactNode;
 }) {
   const t = useTranslations("pin");
-  const access = useTranslations("access");
   const [data, setData] = useState<QuickData | null>(null);
   const [selected, setSelected] = useState<QuickVet | null>(null);
-  const [branches,setBranches]=useState<{id:number;name:string}[]>([]);
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -48,7 +45,6 @@ export function PinQuickLogin({
         const vet = body.available ? body.staff.find((s) => s.id === initialVetId) : undefined;
         if (vet && vet.has_pin && !vet.locked) {
           setSelected(vet);
-    setBranches([]);
           setTimeout(() => inputRef.current?.focus(), 0);
         }
       });
@@ -57,13 +53,12 @@ export function PinQuickLogin({
 
   const choose = (vet: QuickVet) => {
     setSelected(vet);
-    setBranches([]);
     setPin("");
     setError("");
     setTimeout(() => inputRef.current?.focus(), 0);
   };
 
-  const submit = async (value: string, branchId?:number) => {
+  const submit = async (value: string) => {
     if (!selected || busy) return;
     setBusy(true);
     setError("");
@@ -71,22 +66,15 @@ export function PinQuickLogin({
       const res = await fetch("/api/auth/quick", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_id: selected.id, pin: value, branchId }),
+        body: JSON.stringify({ user_id: selected.id, pin: value }),
       });
       if (res.ok) {
-        const {account, branch}=await res.json();
-        changeBranch(branch?.name ?? "",branch?.id,account);
         notifySessionChanged();
         navigatePortal("/dashboard");
         return;
       }
       const body = await res.json().catch(() => null);
       const code = body?.code;
-      if(res.status===409 && code==="select_branch" && body.branches?.length){
-        setBranches(body.branches);
-        return;
-      }
-      setBranches([]);
       if (code === "wrong_pin") setError(t("wrongPin", { left: body?.attemptsLeft ?? 0 }));
       else if (code === "pin_locked") {
         setError(t("locked"));
@@ -94,7 +82,6 @@ export function PinQuickLogin({
           ? { ...d, staff: d.staff.map((s) => (s.id === selected.id ? { ...s, locked: true } : s)) }
           : d);
       } else if (code === "device_not_trusted") setData({ available: false });
-      else if (code==="account_locked") setError(access("locked"));
       else if (res.status === 429) setError(t("rateLimited"));
       else setError(t("error"));
       setPin("");
@@ -146,14 +133,11 @@ export function PinQuickLogin({
         <div>
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-sm font-semibold text-primary-dark">{selected.first_name}</p>
-            <button type="button" onClick={() => {setSelected(null);setPin("");setBranches([])}} className="text-xs text-foreground-muted hover:text-primary-dark cursor-pointer">
+            <button type="button" onClick={() => setSelected(null)} className="text-xs text-foreground-muted hover:text-primary-dark cursor-pointer">
               ‹ {t("back")}
             </button>
           </div>
-          {branches.length>0 ? <fieldset disabled={busy} className="grid gap-2">
-            <legend className="mb-2 font-medium">{access("selectBranch")}</legend>
-            {branches.map(b=><button type="button" className="rounded-xl border border-gray-200 px-4 py-3 text-primary-dark hover:border-primary" key={b.id} onClick={()=>void submit(pin,b.id)}>{b.name}</button>)}
-          </fieldset> : <label className="block">
+          <label className="block">
             <span className="sr-only">{t("enterPin")}</span>
             <input
               ref={inputRef}
@@ -168,7 +152,7 @@ export function PinQuickLogin({
               aria-label={t("enterPin")}
               className="w-full rounded-xl border border-gray-200 px-4 py-3 text-center text-2xl tracking-[0.6em] text-primary-dark outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
-          </label>}
+          </label>
           <p className="mt-2 min-h-5 text-xs text-red-600" role="alert">{busy ? "" : error}</p>
         </div>
       )}

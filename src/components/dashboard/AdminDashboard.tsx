@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import {ClinicApplications} from "./ClinicApplications";
 import { AdminTabs, MembersPanel, SmsPanel, TransactionsPanel } from "@/components/dashboard/views/AdminViews";
 import { useTranslations } from "next-intl";
 import { useAdminStats, useClinicStatsForAdmin } from "@/lib/hooks/useAdminData";
@@ -256,7 +255,6 @@ export function AdminDashboard() {
   if (tab === "members") body = <MembersPanel />;
   else if (tab === "transactions") body = <TransactionsPanel />;
   else if (tab === "sms") body = <SmsPanel />;
-  else if(tab==="applications") body=<ClinicApplications/>;
   else if (tab === "deletions") body = <AccountDeletionRequests />;
   else
     body = selectedClinic ? (

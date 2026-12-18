@@ -1,5 +1,4 @@
 "use client";
-import {ClinicLedger} from "@/components/dashboard/views/ClinicLedger";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useTranslations, useLocale } from "next-intl";
@@ -16,11 +15,10 @@ import { useDashboardView } from "@/lib/context/DashboardViewContext";
 import { useRouter } from "@/i18n/navigation";
 import { ownerHref, petHref } from "@/lib/utils/routes";
 import { useBackClose } from "@/lib/hooks/useBackClose";
-import { useAdminMode } from "@/lib/hooks/useAdminMode";
+import type { ViewId } from "@/lib/context/DashboardViewContext";
 import breedsData from "@/lib/data/breeds.json";
-import { TemplatesView } from "@/components/dashboard/views/TemplatesView";
 import { ShopView, PricesView, StaffView, AppointmentsView, PromoView, AccountView } from "@/components/dashboard/views/ClinicViews";
-import { ApiError, apiRequest } from "@/lib/api/request";
+import { apiRequest } from "@/lib/api/request";
 
 /** The owner's pet names under the owner, so the animal is recognisable in results. */
 function OwnerPetNames({ names }: { names?: string[] }) {
@@ -596,8 +594,7 @@ function AddOwnerPetModal({ open, onClose, onCreated, prefillId }: { open: boole
       setCreatedPetId(String(data.id));
       setToast({ type: "success", message: t("petCreated") });
     } catch (err) {
-      setToast({ type: "error", message: err instanceof ApiError && err.code === "primary_phone_required"
-        ? t("primaryPhoneRequired") : err instanceof Error ? err.message : "Error" });
+      setToast({ type: "error", message: err instanceof Error ? err.message : "Error" });
     } finally {
       setSubmitting(false);
     }
@@ -815,8 +812,6 @@ function BackButton({ onClick }: { onClick: () => void }) {
    ═══════════════════════════════════════════════════════ */
 export default function DashboardPage() {
   const { view, setView } = useDashboardView();
-  const tm = useTranslations("menu");
-  const { data: admin } = useAdminMode();
   const isAdmin = getClinicInfo()?.groupId === "4";
 
   // Add modal
@@ -854,32 +849,11 @@ export default function DashboardPage() {
       {view === "stats" && <AdminGate><StatsTab /></AdminGate>}
       {view === "patients" && <PatientsTab onViewPet={openPetModal} onViewOwner={openOwnerModal} />}
       {view === "shop" && <ShopView />}
-      {view === "templates" && <TemplatesView />}
       {view === "prices" && <AdminGate><PricesView /></AdminGate>}
       {view === "staff" && <StaffView />}
       {view === "appointments" && <AppointmentsView />}
       {view === "promo" && <AdminGate><PromoView /></AdminGate>}
-      {view === "account" && (
-        <>
-          {admin?.role && (
-            <button type="button" onClick={() => setView("promo")} className="mb-4 rounded-xl bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/20">
-              {tm("promo")} →
-            </button>
-          )}
-          <AccountView />
-        </>
-      )}
-      {(view==="expenses"||view==="reminders")&&<ClinicLedger key={view} view={view}/>}
-      {view === "help" && (
-        <section className="space-y-3 rounded-2xl bg-white p-6 text-sm leading-relaxed text-foreground-muted">
-          <h1 className="text-lg font-bold text-primary-dark">{tm(view)}</h1>
-          <>
-              <p>{tm("findPet")}</p>
-              <p>{tm("addPet")}</p>
-              <p>{tm("changeSettings")}</p>
-            </>
-        </section>
-      )}
+      {view === "account" && <AccountView />}
 
       {/* Modals */}
       <AddOwnerPetModal open={addModalOpen} onClose={() => setAddModalOpen(false)} onCreated={openPetModal} prefillId={addPrefillId} />

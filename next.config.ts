@@ -23,11 +23,6 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  // exceljs runs only in the browser (price list / payroll import-export). Its
-  // Node entry pulls in unzipper's filesystem and S3 code; use the browser build.
-  turbopack: {
-    resolveAlias: { exceljs: "exceljs/dist/exceljs.min.js" },
-  },
   async rewrites() {
     return { beforeFiles: [{ source: landingPath, destination: "/landing-assets/:locale.html" }] };
   },

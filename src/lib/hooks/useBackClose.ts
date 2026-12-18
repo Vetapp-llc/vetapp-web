@@ -29,11 +29,6 @@ function pushSentinel() {
 }
 
 function onPopState() {
-  if (afterDialog) {
-    const navigate = afterDialog;
-    afterDialog = undefined;
-    queueMicrotask(navigate);
-  }
   if (ignorePop) {
     ignorePop = false;
     return;
@@ -55,7 +50,6 @@ export function useBackClose(open: boolean, onClose: () => void) {
       listening = true;
     }
     if (removal) {
-      afterDialog = undefined;
       clearTimeout(removal);
       removal = null;
     }
@@ -76,15 +70,4 @@ export function useBackClose(open: boolean, onClose: () => void) {
       }, 80);
     };
   }, [open]);
-}
-
-// Navigating during the delayed removal would replace the dialog entry.
-// Its pending history.back() would then undo the new dashboard selection.
-let afterDialog: (() => void) | undefined;
-export function afterDialogClose(navigate: () => void) {
-  if (removal || ignorePop) {
-    afterDialog = navigate;
-    return;
-  }
-  navigate();
 }

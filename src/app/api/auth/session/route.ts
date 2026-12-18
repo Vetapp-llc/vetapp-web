@@ -1,4 +1,3 @@
-import { forwardedPeer } from "@/lib/utils/client-ip";
 import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { PORTAL_COOKIE, portalJSON, portalSession, setPortalCookie } from "@/lib/utils/portal-cookie";
@@ -10,7 +9,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const result = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/me`, {
-      headers: { ...forwardedPeer(request), Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
     });
     if (result.ok) {

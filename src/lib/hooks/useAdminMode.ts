@@ -13,7 +13,6 @@ import type { ViewId } from "@/lib/context/DashboardViewContext";
 export type AdminRole = "owner" | "admin" | "platform" | "";
 
 export interface AdminModeStatus {
-  branch?: string;
   role: AdminRole;
   unlocked: boolean;
   unlocked_until?: string;

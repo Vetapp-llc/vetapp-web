@@ -1,4 +1,3 @@
-import { forwardedPeer } from "@/lib/utils/client-ip";
 import { NextRequest, NextResponse } from "next/server";
 import {
   DEVICE_COOKIE, PORTAL_COOKIE, isSameOrigin, portalJSON, portalSession, setDeviceCookie, setPortalCookie,
@@ -22,7 +21,7 @@ export async function GET(request: NextRequest) {
   try {
     const res = await fetch(`${GO_API}/api/auth/device/staff`, {
       method: "POST",
-      headers: { ...forwardedPeer(request), "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ device_token: device }),
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
@@ -50,8 +49,8 @@ export async function POST(request: NextRequest) {
   try {
     res = await fetch(`${GO_API}/api/auth/pin-login`, {
       method: "POST",
-      headers: { ...forwardedPeer(request), "Content-Type": "application/json" },
-      body: JSON.stringify({ device_token: device, user_id: userId, branch_id: body.branchId ?? 0, pin }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_token: device, user_id: userId, pin }),
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });
@@ -62,7 +61,6 @@ export async function POST(request: NextRequest) {
   if (!res.ok) {
     const error = await res.json().catch(() => null);
     const code = typeof error?.code === "string" ? error.code : "error";
-    if (res.status === 409 && code === "select_branch" && Array.isArray(error.branches)) return portalJSON({code, branches:error.branches},409);
     const out = portalJSON({ code, attemptsLeft: error?.attempts_left ?? null }, [401, 429].includes(res.status) ? res.status : 502);
     const retryAfter = res.headers.get("retry-after");
     if (retryAfter) out.headers.set("Retry-After", retryAfter);
@@ -84,7 +82,7 @@ export async function POST(request: NextRequest) {
     }).catch(() => null);
   }
 
-  const response = portalJSON({ ok: true, branch: data.branch ?? null, account: {expiresAt:session.expiresAt, user:{id:session.user.id},clinic:{zip:session.clinic?.zip}} });
+  const response = portalJSON({ ok: true });
   setPortalCookie(response, token, session.expiresAt);
   return response;
 }

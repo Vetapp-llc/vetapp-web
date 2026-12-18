@@ -2,7 +2,6 @@
 
 import { useTranslations } from "next-intl";
 import type { FormField, ProcedureForm } from "@/lib/hooks/useProcedureData";
-import { todayGeorgia } from "@/lib/api/request";
 
 // Renders the inputs of one procedure form (from GET /procedures/forms),
 // used both when recording a visit and when editing a saved record.
@@ -47,91 +46,25 @@ const COLUMN_LABEL_KEYS: Record<string, string> = {
   nout: "treatment",
   koment: "vetNotes",
   dani: "prescription",
-  expiry: "expiryDate",
-  quantity: "quantity",
 };
-
-/** A preset ("21d", "3m", "1y") added to an ISO date, as an ISO date. */
-export function addPreset(base: string, preset: string): string {
-  const m = /^(\d+)([dmy])$/.exec(preset);
-  const d = new Date(`${base}T00:00:00Z`);
-  if (!m || Number.isNaN(d.getTime())) return "";
-  const n = Number(m[1]);
-  if (m[2] === "d") d.setUTCDate(d.getUTCDate() + n);
-  else {
-    // Month and year steps keep the day of month, falling back to the
-    // month's last day (31 Jan + 1m = 28/29 Feb, not 3 Mar).
-    const day = d.getUTCDate();
-    d.setUTCDate(1);
-    d.setUTCMonth(d.getUTCMonth() + (m[2] === "m" ? n : 12 * n));
-    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-    d.setUTCDate(Math.min(day, last));
-  }
-  return d.toISOString().slice(0, 10);
-}
-
-function presetLabel(preset: string, t: VisitT): string {
-  const m = /^(\d+)([dmy])$/.exec(preset);
-  if (!m) return preset;
-  const n = Number(m[1]);
-  return m[2] === "d" ? t("presetDays", { n }) : m[2] === "m" ? t("presetMonths", { n }) : t("presetYears", { n });
-}
-
-/** The stored (Georgian) unit names and their message keys. */
-export const UNIT_KEYS: Record<string, string> = {
-  "დოზა": "unitDose", "ფლაკონი": "unitVial", "მლ": "unitMl", "აბი": "unitTablet",
-  "წვეთი": "unitDrop", "პიპეტი": "unitPipette", "საყელო": "unitCollar",
-};
-
-/** A unit as the reader's language names it; the stored value stays Georgian. */
-export function unitLabel(unit: string, t?: VisitT): string {
-  const key = UNIT_KEYS[unit];
-  return key && t ? t(key) : unit;
-}
-
-/** "2" → "2", "0.5" + "აბი" → "0.5 აბი" — how a saved amount reads. */
-export function quantityText(values: Record<string, string>, t?: VisitT): string {
-  const unit = values.unit?.trim() ? unitLabel(values.unit.trim(), t) : "";
-  return [values.quantity?.trim() ?? "", unit].filter(Boolean).join(" ");
-}
-
-const QUANTITY_RE = /^\d{1,5}([.,]\d{1,3})?$/;
-
-/**
- * What is wrong with the amount / expiry a form holds, as a "visit"
- * message key, or null: an amount that is not a number above 0, a unit
- * without an amount, a drug past its expiry on the procedure's date.
- */
-export function detailIssue(values: Record<string, string>, date: string | undefined): "quantityInvalid" | "unitNeedsQuantity" | "expiredDrug" | null {
-  const qty = (values.quantity ?? "").trim();
-  if (qty && (!QUANTITY_RE.test(qty) || parseFloat(qty.replace(",", ".")) <= 0)) return "quantityInvalid";
-  if (!qty && values.unit?.trim()) return "unitNeedsQuantity";
-  if (values.expiry && date && values.expiry < date) return "expiredDrug";
-  return null;
-}
 
 export function fieldLabel(f: FormField, t: VisitT): string {
-  if (f.column === "chip") return t("chipNumberLabel");
-  if (f.column === "vac2" && f.label === "ჩიპის განთავსების ადგილი") return t("chipSite");
   const key = COLUMN_LABEL_KEYS[f.column];
   if (key) return t(key);
   if (f.column === "ser" && f.kind === "text" && f.label === "სერია") return t("serial");
   return f.label;
 }
 
-const inputBase = "rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary";
 const input = "mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary";
 const label = "text-[0.625rem] font-semibold uppercase tracking-wider text-foreground-muted/50";
 
 export function ProcedureFieldInputs({
-  form, values, onChange, skip = ["price"], baseDate,
+  form, values, onChange, skip = ["price"],
 }: {
   form: ProcedureForm | undefined;
   values: Record<string, string>;
   onChange: (column: string, value: string) => void;
   skip?: string[];
-  /** Check expiry against the procedure date. Follow-up shortcuts start today. */
-  baseDate?: string;
 }) {
   const t = useTranslations("visit");
   const fields = (form?.fields ?? []).filter((f) => !skip.includes(f.column));
@@ -140,7 +73,7 @@ export function ProcedureFieldInputs({
   const rows: { group?: string; fields: FormField[] }[] = [];
   for (const f of fields) {
     const last = rows[rows.length - 1];
-    if (last && last.group === f.group) last.fields.push(f);
+    if (last && f.group && last.group === f.group) last.fields.push(f);
     else rows.push({ group: f.group, fields: [f] });
   }
 
@@ -194,73 +127,12 @@ export function ProcedureFieldInputs({
             <textarea value={value} rows={2} onChange={(e) => onChange(f.column, e.target.value)} className={input} />
           </label>
         );
-      case "date": {
-        const base = baseDate || todayGeorgia();
-        const expired = f.column === "expiry" && !!value && value < base;
+      case "date":
         return (
-          <div key={f.column} className={f.presets?.length ? "sm:col-span-2" : undefined}>
-            <label className="block">
-              <span className={label}>{fieldLabel(f, t)}{req}</span>
-              <input
-                type="date"
-                value={value}
-                onChange={(e) => onChange(f.column, e.target.value)}
-                aria-invalid={expired || undefined}
-                className={`${input} ${expired ? "border-red-400 text-red-700" : ""}`}
-              />
-            </label>
-            {expired && <p role="alert" className="mt-1 text-xs font-semibold text-red-600">{t("expiredDrug")}</p>}
-            {!!f.presets?.length && (
-              <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={t("quickPeriod")}>
-                {f.presets.map((p) => {
-                  const date = addPreset(todayGeorgia(), p);
-                  const on = !!date && date === value;
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      aria-pressed={on}
-                      title={date}
-                      onClick={() => date && onChange(f.column, date)}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                        on ? "border-primary bg-primary text-white" : "border-gray-200 bg-white text-primary-dark hover:border-primary/40 hover:bg-primary/5"
-                      }`}
-                    >
-                      {presetLabel(p, t)}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      }
-      case "quantity":
-        return (
-          <div key={f.column} className="block">
+          <label key={f.column} className="block">
             <span className={label}>{fieldLabel(f, t)}{req}</span>
-            <div className="mt-1 flex gap-2">
-              <input
-                type="text"
-                inputMode="decimal"
-                aria-label={fieldLabel(f, t)}
-                value={value}
-                onChange={(e) => onChange("quantity", e.target.value)}
-                className={`${inputBase} min-w-0 flex-1`}
-              />
-              {!!f.units?.length && (
-                <select
-                  aria-label={t("unit")}
-                  value={values.unit ?? ""}
-                  onChange={(e) => onChange("unit", e.target.value)}
-                  className={`${inputBase} w-32 shrink-0`}
-                >
-                  <option value="">{t("unit")}</option>
-                  {f.units.map((u) => <option key={u} value={u}>{unitLabel(u, t)}</option>)}
-                </select>
-              )}
-            </div>
-          </div>
+            <input type="date" value={value} onChange={(e) => onChange(f.column, e.target.value)} className={input} />
+          </label>
         );
       default:
         return (

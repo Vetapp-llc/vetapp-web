@@ -1,17 +1,19 @@
 "use client";
+import {UNIT_KEYS,unitLabel} from "../ProcedureFieldInputs";
 
+import { TeamPanel, MyProfile } from "./TeamPanel";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest, todayGeorgia } from "@/lib/api/request";
 import {
-  useSales, useProducts, usePrices, useStaff, useAppointments, usePromo,
-  type Sale, type Product, type PriceItem, type StaffMember,
+  usePermissions, useSales, useProducts, useStaff, useAppointments, usePromo,
+  type Sale, type Product, type StaffMember,
 } from "@/lib/hooks/useClinicFeatures";
 import { FiscalLedger, useRegister } from "../FiscalCheckout";
 import { Pagination } from "../Pagination";
 import { Button, Card, ConfirmButton, Empty, Field, Modal, Notice, PageTitle, inputClass } from "@/components/ui/kit";
-import { BookAppointmentModal } from "../pet/PetExtras";
+import { Reschedule, BookAppointmentModal } from "../pet/PetExtras";
 import { getClinicInfo, getStoredSession, signOut } from "@/lib/utils/session";
 import { clinicPhotoUrl, memberPhotoUrl, squareJpeg, usePhotos } from "@/lib/hooks/usePhotos";
 import { Avatar } from "@/components/ui/avatar";
@@ -54,7 +56,9 @@ export function ShopView() {
   const [from, setFrom] = useState(todayGeorgia());
   const [to, setTo] = useState(todayGeorgia());
   const [page, setPage] = useState(1);
-  const { data, isLoading } = useSales(from, to, page);
+  // Sales (with the day's takings) and stock are separate permissions.
+  const access = usePermissions();
+  const { data, isLoading } = useSales(from, to, page, access.sales);
   const { data: products } = useProducts();
   const [editing, setEditing] = useState<Sale | null>(null);
   const [product, setProduct] = useState<Product | "new" | null>(null);
@@ -68,8 +72,8 @@ export function ShopView() {
   return (
     <div>
       <PageTitle actions={<>
-        <Button variant="secondary" onClick={() => setProduct("new")}>{t("addProduct")}</Button>
-        <Button disabled={!register.data || register.isError || register.data.enabled} onClick={() => setRealizing(true)}>{t("realize")}</Button>
+        {access.stock && <Button variant="secondary" onClick={() => setProduct("new")}>{t("addProduct")}</Button>}
+        {access.sales && <Button disabled={!register.data || register.isError || register.data.enabled} onClick={() => setRealizing(true)}>{t("realize")}</Button>}
       </>}>{t("shop")}</PageTitle>
       {register.data?.enabled && <Notice kind="info">{tf("servicesOnly")}</Notice>}
       {err && <Notice>{err}</Notice>}
@@ -87,15 +91,17 @@ export function ShopView() {
                   const low = p.quantity <= LOW_STOCK;
                   return (
                     <tr key={p.id} className="border-t border-gray-50">
-                      <td className="py-2 pr-3 font-medium text-primary-dark">{p.name}</td>
+                      <td className="py-2 pr-3 font-medium text-primary-dark">{p.name}<small className="block font-normal">{[p.clinicalUnit,p.serial,p.expiry].filter(Boolean).join(" · ")}</small></td>
                       <td className="whitespace-nowrap pr-3 text-right">
                         <span className={`font-bold tabular-nums ${low ? "text-red-600" : "text-primary-dark"}`}>{p.quantity}</span>
                         {low && <span className="ml-2 rounded-md bg-red-50 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-red-600">{t("lowStock")}</span>}
                       </td>
                       <td className="whitespace-nowrap pr-3 text-right tabular-nums">{p.unitPrice} {register.data?.enabled ? "₽" : "₾"}</td>
                       <td className="whitespace-nowrap text-right">
-                        <Button small variant="ghost" onClick={() => setProduct(p)}>{t("edit")}</Button>
-                        <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/shop/products/${p.id}`); refresh(); })}>{t("delete")}</ConfirmButton>
+                        {access.stock && <>
+                          <Button small variant="ghost" onClick={() => setProduct(p)}>{t("edit")}</Button>
+                          <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/shop/products/${p.id}`); refresh(); })}>{t("delete")}</ConfirmButton>
+                        </>}
                       </td>
                     </tr>
                   );
@@ -106,7 +112,7 @@ export function ShopView() {
         )}
       </Card>
 
-      {register.data?.enabled ? <FiscalLedger /> : (
+      {!access.sales ? null : register.data?.enabled ? <FiscalLedger /> : (
         <>
           <Card className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-primary-dark">{t("sales")}</h2>
@@ -165,16 +171,16 @@ export function ShopView() {
 }
 
 function ProductModal({ product, onClose, onSaved }: { product: Product | null; onClose: () => void; onSaved: () => void }) {
-  const t = useTranslations("features");
+  const t = useTranslations("features"), c=useTranslations("catalog"),v=useTranslations("visit");
   const [f, setF] = useState({
-    name: product?.name ?? "", quantity: product ? String(product.quantity) : "", unitPrice: product?.unitPrice ?? "",
+    clinicalUnit:product?.clinicalUnit??"",serial:product?.serial??"",expiry:product?.expiry??"", name: product?.name ?? "", quantity: product ? String(product.quantity) : "", unitPrice: product?.unitPrice ?? "",
   });
   const [busy, setBusy] = useState(false);
   const { err, run } = useError();
-  const valid = f.name.trim() && /^\d{1,7}$/.test(f.quantity.trim()) && MONEY.test(f.unitPrice.trim());
+  const valid = (!f.clinicalUnit || f.clinicalUnit.trim()) && f.name.trim() && /^\d{1,7}([.,]\d{1,3})?$/.test(f.quantity.trim()) && MONEY.test(f.unitPrice.trim());
   const save = async () => {
     setBusy(true);
-    const body = { name: f.name.trim(), quantity: Number(f.quantity.trim()), unitPrice: f.unitPrice.trim() };
+    const body = { clinicalUnit:f.clinicalUnit.trim(),expectedQuantity:product?.quantity,serial:f.serial.trim(),expiry:f.expiry, name: f.name.trim(), quantity: Number(f.quantity.trim().replace(",",".")), unitPrice: f.unitPrice.trim() };
     const ok = await run(() => apiRequest(product ? "PUT" : "POST", product ? `/shop/products/${product.id}` : "/shop/products", body));
     setBusy(false);
     if (ok) onSaved();
@@ -185,7 +191,20 @@ function ProductModal({ product, onClose, onSaved }: { product: Product | null; 
         {err && <Notice>{err}</Notice>}
         <Field label={<Req>{t("productName")}</Req>}><input className={inputClass} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={<Req>{t("quantityInStock")}</Req>}><input className={inputClass} inputMode="numeric" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></Field>
+          <div className="col-span-2">
+            <Field label={t("stockUnit")}>
+              <select className={inputClass} value={f.clinicalUnit && !Object.hasOwn(UNIT_KEYS,f.clinicalUnit) ? "custom" : f.clinicalUnit} onChange={e=>setF({...f,clinicalUnit:e.target.value==="custom"?" ":e.target.value})}>
+                <option value="">{t("retailOnly")}</option>
+                {Object.keys(UNIT_KEYS).map(unit=><option key={unit} value={unit}>{unitLabel(unit,v)}</option>)}
+                <option value="custom">{t("customUnit")}</option>
+              </select>
+            </Field>
+            {f.clinicalUnit && !Object.hasOwn(UNIT_KEYS,f.clinicalUnit) && <input aria-label={t("customUnit")} className={inputClass+" mt-2"} maxLength={80} value={f.clinicalUnit.trimStart()} onChange={e=>setF({...f,clinicalUnit:e.target.value||" "})}/>}
+            <p className="mt-1 text-xs text-foreground-muted">{t("autoStockHint")}</p>
+          </div>
+          <Field label={c("serial")}><input className={inputClass} value={f.serial} onChange={e=>setF({...f,serial:e.target.value})}/></Field>
+          <Field label={c("expiry")}><input type="date" className={inputClass} value={f.expiry} onChange={e=>setF({...f,expiry:e.target.value})}/></Field>
+          <Field label={<Req>{t("quantityInStock")}</Req>}><input className={inputClass} inputMode="decimal" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></Field>
           <Field label={<Req>{t("unitPrice")}</Req>}><input className={inputClass} inputMode="decimal" value={f.unitPrice} onChange={(e) => setF({ ...f, unitPrice: e.target.value })} /></Field>
         </div>
         <div className="flex justify-end gap-2">
@@ -228,7 +247,7 @@ function RealizeModal({ products, onClose, onSaved }: { products: Product[]; onC
                 <option value="">{t("selectProduct")}</option>
                 {products.map((p) => (
                   <option key={p.id} value={p.id} disabled={p.quantity === 0}>
-                    {p.name} — {t("unitsLeft", { count: p.quantity })} · {p.unitPrice} ₾
+                    {[p.name,p.serial,p.expiry].filter(Boolean).join(" · ")} — {t("unitsLeft", { count: p.quantity })} · {p.unitPrice} ₾
                   </option>
                 ))}
               </select>
@@ -322,70 +341,7 @@ function SaleModal({ sale, onClose, onSaved }: { sale: Sale; onClose: () => void
 
 /* ─── Price list (vet/prices.php, priceadd.php, priceadit.php) ─── */
 
-export function PricesView() {
-  const currency = useRegister().data?.enabled ? "₽" : "₾";
-  const t = useTranslations("features");
-  const qc = useQueryClient();
-  const { data, isLoading } = usePrices();
-  const [editing, setEditing] = useState<PriceItem | "new" | null>(null);
-  const [filter, setFilter] = useState("");
-  const { err, run } = useError();
-  const refresh = () => qc.invalidateQueries({ queryKey: ["clinic-prices"] });
-  const rows = (data ?? []).filter((p) => p.name.toLowerCase().includes(filter.toLowerCase()));
-
-  return (
-    <div>
-      <PageTitle actions={<Button onClick={() => setEditing("new")}>{t("addPrice")}</Button>}>{t("prices")}</PageTitle>
-      <input className={`${inputClass} mb-3`} placeholder={t("search")} value={filter} onChange={(e) => setFilter(e.target.value)} />
-      {err && <Notice>{err}</Notice>}
-      {isLoading ? <p className="text-sm">{t("loading")}</p> : rows.length === 0 ? <Empty>{t("none")}</Empty> : (
-        <Card>
-          <ul className="divide-y divide-gray-50">
-            {rows.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                <span className="text-primary-dark">{p.name}</span>
-                <span className="flex items-center gap-1">
-                  <b className="whitespace-nowrap">{p.price} {currency}</b>
-                  <Button small variant="ghost" onClick={() => setEditing(p)}>{t("edit")}</Button>
-                  <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/prices/${p.id}`); refresh(); })}>{t("delete")}</ConfirmButton>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      {editing && <PriceModal item={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
-    </div>
-  );
-}
-
-function PriceModal({ item, onClose, onSaved }: { item: PriceItem | null; onClose: () => void; onSaved: () => void }) {
-  const t = useTranslations("features");
-  const [name, setName] = useState(item?.name ?? "");
-  const [price, setPrice] = useState(item?.price ?? "");
-  const [busy, setBusy] = useState(false);
-  const { err, run } = useError();
-  const save = async () => {
-    setBusy(true);
-    const ok = await run(() => apiRequest(item ? "PUT" : "POST", item ? `/prices/${item.id}` : "/prices", { name: name.trim(), price: price.trim() }));
-    setBusy(false);
-    if (ok) onSaved();
-  };
-  return (
-    <Modal open title={item ? t("edit") : t("addPrice")} onClose={onClose}>
-      <div className="space-y-3">
-        {err && <Notice>{err}</Notice>}
-        <Field label={t("service")}><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label={t("price")}><input className={inputClass} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-        <p className="text-xs text-foreground-muted/60">{t("priceHint")}</p>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>{t("cancel")}</Button>
-          <Button onClick={save} disabled={busy || !name.trim() || !price.trim()}>{busy ? t("saving") : t("save")}</Button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
+export { PricesView } from "./CatalogView";
 
 /* ─── Staff (vet/vets.php, addvet.php, updatevet.php, delatevet.php) ─── */
 
@@ -402,10 +358,10 @@ export function StaffView() {
   const me = getStoredSession()?.user?.id;
   const { data: photos } = usePhotos();
   const { data: admin } = useAdminMode();
-  const refresh = () => qc.invalidateQueries({ queryKey: ["clinic-staff"] });
+  const refresh = () => Promise.all(["clinic-staff","private-team"].map(key=>qc.invalidateQueries({queryKey:[key]})));
   // Every vet sees colleagues and can switch to them with a PIN. Adding,
   // editing and removing vets needs admin mode; promoting needs the owner.
-  const canManage = !!admin?.unlocked;
+  const canManage = !!admin?.unlocked && !admin.branch;
   const canUnlock = !!admin?.role && !admin.unlocked;
   const canPromote = canManage && (admin?.role === "owner" || admin?.role === "platform");
   const setAdmin = (s: StaffMember, value: boolean) =>
@@ -421,8 +377,10 @@ export function StaffView() {
   return (
     <div>
       <PageTitle actions={actions}>{t("staff")}</PageTitle>
+      {admin?.role !== "owner" && <MyProfile />}
+      {canManage && admin?.role === "owner" && <TeamPanel members={data??[]} addVet={()=>setEditing("new")} />}
       <p className="mb-3 text-xs text-foreground-muted/60">{ta("staffHint")}</p>
-      {canManage && <p className="mb-3 text-xs text-foreground-muted/60">{t("removeHint")}</p>}
+
       {canPromote && <p className="mb-3 text-xs text-foreground-muted/60">{ta("adminToggleHint")}</p>}
       {err && <Notice>{err}</Notice>}
       {isLoading ? <p className="text-sm">{t("loading")}</p> : !data || data.length === 0 ? <Empty>{t("none")}</Empty> : (
@@ -459,9 +417,6 @@ export function StaffView() {
                       </label>
                     )}
                     {canManage && <Button small variant="ghost" onClick={() => setEditing(s)}>{t("edit")}</Button>}
-                    {canManage && !isMe && (
-                      <ConfirmButton confirmLabel={t("confirmRemove")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/staff/${s.id}`); refresh(); })}>{t("remove")}</ConfirmButton>
-                    )}
                   </span>
                 </li>
               );
@@ -491,8 +446,9 @@ export function StaffView() {
 }
 
 function StaffModal({ member, onClose, onSaved }: { member: StaffMember | null; onClose: () => void; onSaved: () => void }) {
-  const t = useTranslations("features");
+  const t = useTranslations("features"), team=useTranslations("teamProfile");
   const [f, setF] = useState({
+    surname:"", position:"",
     first_name: member?.first_name ?? "", last_name: member?.last_name ?? "",
     email: member?.email ?? "", phone: member?.phone ?? "", password: "",
   });
@@ -501,12 +457,12 @@ function StaffModal({ member, onClose, onSaved }: { member: StaffMember | null; 
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim());
   // Adding a vet needs every field; an existing one (some have no phone
   // or personal ID on file) keeps the old minimum, name and email.
-  const valid = f.first_name.trim() && emailOk && (member ? true : f.last_name.trim() && f.phone.trim() && f.password.length >= 6);
+  const valid = f.first_name.trim() && emailOk && (member ? true : f.position.trim() && f.surname.trim() && f.last_name.trim() && f.phone.trim() && f.password.length >= 6);
   const opt = (label: string) => (member ? label : <Req>{label}</Req>);
   const save = async () => {
     setBusy(true);
     const body = member
-      ? { first_name: f.first_name, last_name: f.last_name, email: f.email.trim(), phone: f.phone }
+      ? { first_name: f.first_name, ...(f.last_name.trim()?{last_name:f.last_name}:{}), email: f.email.trim(), phone: f.phone }
       : { ...f, email: f.email.trim() };
     const ok = await run(() => apiRequest(member ? "PUT" : "POST", member ? `/staff/${member.id}` : "/staff", body));
     setBusy(false);
@@ -517,7 +473,8 @@ function StaffModal({ member, onClose, onSaved }: { member: StaffMember | null; 
       <div className="space-y-3">
         {err && <Notice>{err}</Notice>}
         <Field label={<Req>{t("firstName")}</Req>}><input className={inputClass} required value={f.first_name} onChange={(e) => setF({ ...f, first_name: e.target.value })} /></Field>
-        <Field label={opt(t("personalId"))}><input className={inputClass} required={!member} value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} /></Field>
+        {!member && (["surname","position"] as const).map(key=><Field key={key} label={<Req>{team(key)}</Req>}><input required className={inputClass} value={f[key]} onChange={e=>setF({...f,[key]:e.target.value})}/></Field>)}
+        {(!member || member.last_name) && <Field label={opt(t("personalId"))}><input className={inputClass} required={!member} value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} /></Field>}
         <Field label={<Req>{t("email")}</Req>}><input className={inputClass} required type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         <Field label={opt(t("phone"))}><input className={inputClass} required={!member} type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
         {!member && (
@@ -538,6 +495,7 @@ function StaffModal({ member, onClose, onSaved }: { member: StaffMember | null; 
 /* ─── Appointments (vet/operationdate.php, voperationdate.php, delate.php) ─── */
 
 export function AppointmentsView() {
+  const access=usePermissions();
   const currency = useRegister().data?.enabled ? "₽" : "₾";
   const t = useTranslations("features");
   const qc = useQueryClient();
@@ -552,7 +510,7 @@ export function AppointmentsView() {
 
   return (
     <div>
-      <PageTitle actions={<Button onClick={() => setBooking(true)}>{t("bookAppointment")}</Button>}>{t("appointments")}</PageTitle>
+      <PageTitle actions={access.bookings&&<Button onClick={() => setBooking(true)}>{t("bookAppointment")}</Button>}>{t("appointments")}</PageTitle>
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-3">
           <Field label={t("from")}><input type="date" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
@@ -567,12 +525,13 @@ export function AppointmentsView() {
             {data.data.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                 <div>
-                  <p className="font-semibold text-primary-dark">{a.date} · {a.time || t("noTime")} · {a.tpname}</p>
+                  <p className="font-semibold text-primary-dark">{a.date} · {a.time || t("noTime")} · {a.tpname}{a.branch && " · "+a.branch}</p>
                   <p className="text-xs text-foreground-muted/60">
                     {[a.pname, a.ownern, vetName(a.vetname), a.price ? `${a.price} ${currency}` : "", a.koment].filter(Boolean).join(" · ")}
                   </p>
                 </div>
-                <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/appointments/${a.id}`); refresh(); qc.invalidateQueries({ queryKey: ["slots"] }); })}>{t("cancelAppointment")}</ConfirmButton>
+                {access.bookings&&<Reschedule booking={a}/> }
+                {access.bookings&&<ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/appointments/${a.id}`); refresh(); qc.invalidateQueries({ queryKey: ["slots"] }); })}>{t("cancelAppointment")}</ConfirmButton>}
               </li>
             ))}
           </ul>

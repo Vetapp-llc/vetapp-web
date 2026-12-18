@@ -1,18 +1,23 @@
 "use client";
+import {useSearchParams} from "next/navigation";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@/i18n/navigation";
 import { apiRequest } from "@/lib/api/request";
 import { useOwnerDetail, usePetDetail } from "@/lib/hooks/useClinicData";
-import { type ProcedureRow, usePetProcedures, useUnpaidProcedures } from "@/lib/hooks/useClinicFeatures";
+import { usePermissions,type ProcedureRow, usePetProcedures, useUnpaidProcedures } from "@/lib/hooks/useClinicFeatures";
 import { localizeProcedureType, localizeSex, localizeSpeciesValue, speciesEmoji, speciesKey } from "@/lib/utils/localize";
 import { ageParts, ownerHref, petHref, visitHref } from "@/lib/utils/routes";
 import { PetFiles, PetRecords } from "../pet/PetRecords";
 import { AllergiesPanel, BookAppointmentModal, CertificateModal, PetAppointments } from "../pet/PetExtras";
+import { Form100 } from "../pet/Form100";
+import { LabTab } from "../pet/LabTab";
+import { ProcedureTab } from "../pet/ProcedureTab";
 import { Notice } from "@/components/ui/kit";
 import { PageHeader, PhoneLink, Skeleton, Tabs, pageCard, sectionTitle } from "./PageChrome";
+import { useRegister } from "../FiscalCheckout";
 
 const filters = {
   vaccination: 1, ecto: 11, deworm: 12, lab: "lab", surgery: 110, chip: 115, history: undefined,
@@ -35,7 +40,17 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
   const tf = useTranslations("features");
   const qc = useQueryClient();
   const { data: pet, isLoading, isError } = usePetDetail(petId, ownerProof);
-  const [tab, setTab] = useState<Tab>("card");
+  const guard = useRef<(() => boolean) | null>(null);
+  useEffect(() => {
+    const check = (e: Event) => {
+      if (guard.current && !guard.current()) e.preventDefault();
+    };
+    window.addEventListener("vetapp-alert-open", check);
+    return () => window.removeEventListener("vetapp-alert-open", check);
+  }, []);
+  const access=usePermissions();
+  const query = useSearchParams();
+  const [tab, setTab] = useState<Tab>(()=>query.get("checkout")==="1"?"history":query.has("appointments")?"appointments":"card");
   const [focus, setFocus] = useState<ProcedureRow>();
   const [savedAt, setSavedAt] = useState(0);
   useEffect(() => {
@@ -43,6 +58,9 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
     const timer = window.setTimeout(() => setSavedAt(0), 3000);
     return () => window.clearTimeout(timer);
   }, [savedAt]);
+  const locale=useLocale();
+  const [labKey,newLab]=useState(0);
+  const [formOpen,openForm]=useState(false);
   const [bookOpen, setBookOpen] = useState(false);
   const [certOpen, setCertOpen] = useState(false);
 
@@ -78,13 +96,13 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
       <h1 className="sr-only">{pet.name} · {t("patientCard")}</h1>
       <PageHeader actions={(
         <div className="flex max-w-full flex-wrap gap-2 @max-[680px]:w-full @max-[380px]:[&>button]:px-2 @max-[380px]:[&>button]:text-xs">
-          <button type="button" onClick={() => setBookOpen(true)} className="rounded-lg border border-primary/30 bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5 cursor-pointer">
-            {tf("bookAppointment")}
+          <button type="button" onClick={() => openForm(true)} className="rounded-lg border border-primary/30 bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5 cursor-pointer">
+            {locale==="ka"?"ფორმა 100":locale==="ru"?"Форма 100":"Form 100"}
           </button>
           <button type="button" onClick={() => setCertOpen(true)} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-semibold text-primary-dark transition-colors hover:bg-gray-50 cursor-pointer">
             {tf("certificate")}
           </button>
-          {tab !== "card" && (
+          {access.procedures && tab !== "card" && tab !== "surgery" && tab !== "chip" && (
             <Link href={visitHref(id, ownerProof)} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-bold text-white transition-colors hover:bg-primary/90">
               + {t("addVisit")}
             </Link>
@@ -102,7 +120,7 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
       )}
       <Tabs<Tab>
         value={tab}
-        onChange={(next) => { setFocus(undefined); setTab(next); }}
+        onChange={(next) => { if (next !== tab && guard.current && !guard.current()) return; setFocus(undefined); setTab(next); }}
         tabs={[
           ["card", t("cardTab")], ["vaccination", t("vaccinationTab")],
           ["ecto", t("ectoTab")], ["deworm", t("dewormTab")],
@@ -137,8 +155,28 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
           <PetFiles petId={id} />
         </section>
       )}
-      {tab !== "card" && tab !== "files" && tab !== "allergies" && tab !== "appointments" && (
+      {access.procedures && (tab === "vaccination" || tab === "ecto" || tab === "deworm") && !focus && (
+        <ProcedureTab
+          guard={guard}
+          key={tab}
+          tp={filters[tab]}
+          pet={pet}
+          petId={id}
+          species={speciesKey(pet.species)}
+          ownerProof={proof}
+          title={t(`${tab}Tab`)}
+          neuteringLabel={neuteringLabel}
+          onDone={() => { setFocus(undefined); setTab("card"); }}
+        />
+      )}
+      {access.procedures && tab === "lab" && <LabTab key={labKey} another={()=>newLab(k=>k+1)} pet={pet} petId={id} owner={proof} guard={guard} done={() => setTab("card")} neuteringLabel={neuteringLabel} />}
+      {(!access.procedures||tab !== "lab") && tab !== "card" && tab !== "files" && tab !== "allergies" && tab !== "appointments" && !(access.procedures && (tab === "vaccination" || tab === "ecto" || tab === "deworm") && !focus) && (
         <section className={`${pageCard} p-5`}>
+          {access.procedures && tab === "chip" && (
+            <Link href={visitHref(id, ownerProof, 115)} className="mb-4 mr-4 inline-flex items-center rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary/90">
+              + {pet.chip ? t("repeatChip") : t("chipping")}
+            </Link>
+          )}
           {focus && <button type="button" className="mb-4 text-sm font-semibold text-primary hover:underline" onClick={() => { setFocus(undefined); setTab("history"); }}>← {t("allHistory")}</button>}
           <PetRecords neuteringLabel={neuteringLabel} key={tab + (focus?.id ?? "")} filter={filters[tab]} focus={focus} petId={id} species={speciesKey(pet.species)} />
         </section>
@@ -150,6 +188,9 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
       )}
       {tab === "appointments" && (
         <section className={`${pageCard} p-5`}>
+          {access.bookings&&<button type="button" onClick={() => setBookOpen(true)} className="rounded-lg border border-primary/30 bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5 cursor-pointer">
+            {tf("bookAppointment")}
+          </button>}
           <PetAppointments petId={id} />
         </section>
       )}
@@ -167,6 +208,7 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
           }}
         />
       )}
+      {formOpen && <Form100 pet={pet} close={()=>openForm(false)} />}
       {certOpen && <CertificateModal petId={id} ownerId={proof} onClose={() => setCertOpen(false)} />}
     </div>
   );
@@ -191,6 +233,8 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
   const t = useTranslations("pages");
   const tf = useTranslations("features");
   const locale = useLocale();
+  const access=usePermissions();
+  const currency = useRegister().data?.enabled ? "₽" : "₾";
   const initial = useMemo(() => ({
     name: pet.name, pet: pet.species.trim(), variety: pet.breed, sex: localizeSex(pet.sex, "ka"), color: pet.color,
     date: pet.birth, chip: pet.chip, chipd: pet.chipDate, cast: pet.cast, castdate: pet.castDate,
@@ -246,7 +290,7 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
       {err && <div className="mb-4"><Notice>{err}</Notice></div>}
       <div className={`${cardGrid} ${pageCard} @min-[920px]:grow @min-[920px]:[--room:clamp(0px,calc(5dvh_-_36px),14px)] @min-[920px]:[&>section]:py-[calc(1rem_+_var(--room))]`}>
         {/* Photo, owner, chip */}
-        <section className="min-w-0 p-4 [overflow-wrap:anywhere]">
+        <fieldset disabled={access.employee} className="min-w-0 p-4 [overflow-wrap:anywhere]">
           <div className="flex items-center gap-3">
             <div aria-hidden="true" className={`flex size-[72px] shrink-0 items-center justify-center rounded-xl bg-primary/5 text-4xl ${f.died ? "opacity-50 grayscale" : ""}`}>
               {speciesEmoji(f.pet)}
@@ -261,7 +305,7 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
             {pet.ownerPersonalId ? (
               <Link href={ownerHref(pet.ownerPersonalId)} className="text-primary hover:underline">{pet.ownerName || pet.ownerPersonalId} ↗</Link>
             ) : <span>{pet.ownerName || "—"}</span>}
-            {debt > 0 && <span className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">−{debt} ₾</span>}
+            {debt > 0 && <span className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">−{debt} {currency}</span>}
           </div>
           <div role="group" aria-label={t("ownerPhones")} className="flex flex-col items-start">
             {pet.ownerPhone && <PhoneLink phone={pet.ownerPhone} className="py-1 text-sm" />}
@@ -271,7 +315,7 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
           </div>
           <label className="mt-2 block">
             <span className={fieldLabel}>{t("chipNumber")}:</span>
-            <input className={field} value={f.chip} onChange={(e) => set("chip", e.target.value)} />
+            <input className={field} inputMode="numeric" value={f.chip} onChange={(e) => set("chip", e.target.value.replace(/\D/g,""))} />
           </label>
 
           {chipRecord ? procedureLink(chipRecord, t("chipping")) : (
@@ -306,10 +350,10 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
           </div>
 
           {pet.ownerPersonalId && <OtherPets personalId={pet.ownerPersonalId} currentPetId={pet.id} />}
-        </section>
+        </fieldset>
 
         {/* Main details */}
-        <section className="min-w-0 border-t border-gray-200 p-4 @min-[620px]:border-t-0 @min-[620px]:border-l">
+        <fieldset disabled={access.employee} className="min-w-0 border-t border-gray-200 p-4 @min-[620px]:border-t-0 @min-[620px]:border-l">
           <div className="grid grid-cols-2 gap-x-3 gap-y-[calc(0.5rem_+_var(--room,0px))] [&>*]:min-w-0">
             <label className="block">
               <span className={fieldLabel}>{tf("species")}: <span className="text-red-500">*</span></span>
@@ -390,18 +434,18 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
               </label>
             )}
           </div>
-        </section>
+        </fieldset>
 
         {/* Recent visits + add visit */}
         <section className={`min-w-0 border-t border-gray-200 p-4 @min-[920px]:border-t-0 @min-[920px]:border-l ${visitsColumn}`}>
           <RecentVisits neuteringLabel={castLabel} petId={pet.id} onHistory={() => onHistory()} />
-          <Link
+          {access.procedures&&<Link
             href={visitHref(pet.id, ownerProof)}
             className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary/90"
           >
             <span aria-hidden="true" className="text-lg leading-none">+</span>
             {t("addVisit")}
-          </Link>
+          </Link>}
         </section>
       </div>
 
@@ -439,6 +483,7 @@ function RecentVisits({ petId, onHistory, neuteringLabel }: { neuteringLabel: st
   const t = useTranslations("pages");
   const locale = useLocale();
   const { data, isLoading } = usePetProcedures(petId);
+  const currency = useRegister().data?.enabled ? "₽" : "₾";
   const days = useMemo(() => {
     const byDate = new Map<string, { date: string; names: string[]; total: number; unpaid: boolean }>();
     for (const r of data?.data ?? []) {
@@ -471,7 +516,7 @@ function RecentVisits({ petId, onHistory, neuteringLabel }: { neuteringLabel: st
                 <span className="mt-0.5 shrink-0 rounded-lg bg-primary/[0.07] px-2 py-1 text-xs font-bold tabular-nums text-primary">{d.date}</span>
                 <span className="min-w-0 flex-1 text-sm text-primary-dark [overflow-wrap:anywhere]">{d.names.join(", ")}</span>
                 <span className="shrink-0 text-right">
-                  <span className="block text-sm font-semibold tabular-nums text-primary-dark">{d.total} ₾</span>
+                  <span className="block text-sm font-semibold tabular-nums text-primary-dark">{d.total} {currency}</span>
                   <span className={`text-[11px] font-semibold ${d.unpaid ? "text-red-600" : "text-emerald-600"}`}>{d.unpaid ? t("unpaid") : t("paid")}</span>
                 </span>
               </button>

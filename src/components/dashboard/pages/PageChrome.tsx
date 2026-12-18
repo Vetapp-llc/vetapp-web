@@ -57,7 +57,8 @@ export function PageHeader({ crumbs, actions }: { actions?: React.ReactNode; cru
   );
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange }: {
+export function Tabs<T extends string>({ tabs, value, onChange, label }: {
+  label?: string;
   tabs: [T, string][]; value: T; onChange: (v: T) => void;
 }) {
   const t = useTranslations("pages");
@@ -115,7 +116,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
     <div className="mb-3 flex min-w-0 items-center border-b border-gray-200">
       {overflow && arrow("left")}
       <div ref={viewport} className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div role="tablist" aria-label={t("patientCard")} className="relative flex w-max gap-1">
+        <div role="tablist" aria-label={label ?? t("patientCard")} className="relative flex w-max gap-1">
           {tabs.map(([id, label], index) => (
             <button key={id} role="tab" type="button" aria-selected={value === id} tabIndex={value === id ? 0 : -1}
               onClick={() => onChange(id)}

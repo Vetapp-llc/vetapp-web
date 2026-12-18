@@ -1,4 +1,5 @@
 "use client";
+import {ClinicLedger} from "@/components/dashboard/views/ClinicLedger";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useTranslations, useLocale } from "next-intl";
@@ -17,6 +18,7 @@ import { ownerHref, petHref } from "@/lib/utils/routes";
 import { useBackClose } from "@/lib/hooks/useBackClose";
 import { useAdminMode } from "@/lib/hooks/useAdminMode";
 import breedsData from "@/lib/data/breeds.json";
+import { TemplatesView } from "@/components/dashboard/views/TemplatesView";
 import { ShopView, PricesView, StaffView, AppointmentsView, PromoView, AccountView } from "@/components/dashboard/views/ClinicViews";
 import { ApiError, apiRequest } from "@/lib/api/request";
 
@@ -852,6 +854,7 @@ export default function DashboardPage() {
       {view === "stats" && <AdminGate><StatsTab /></AdminGate>}
       {view === "patients" && <PatientsTab onViewPet={openPetModal} onViewOwner={openOwnerModal} />}
       {view === "shop" && <ShopView />}
+      {view === "templates" && <TemplatesView />}
       {view === "prices" && <AdminGate><PricesView /></AdminGate>}
       {view === "staff" && <StaffView />}
       {view === "appointments" && <AppointmentsView />}
@@ -866,16 +869,15 @@ export default function DashboardPage() {
           <AccountView />
         </>
       )}
-      {(view === "reminders" || view === "expenses" || view === "help") && (
+      {(view==="expenses"||view==="reminders")&&<ClinicLedger key={view} view={view}/>}
+      {view === "help" && (
         <section className="space-y-3 rounded-2xl bg-white p-6 text-sm leading-relaxed text-foreground-muted">
           <h1 className="text-lg font-bold text-primary-dark">{tm(view)}</h1>
-          {view === "help" ? (
-            <>
+          <>
               <p>{tm("findPet")}</p>
               <p>{tm("addPet")}</p>
               <p>{tm("changeSettings")}</p>
             </>
-          ) : <p>{tm("unavailable")}</p>}
         </section>
       )}
 

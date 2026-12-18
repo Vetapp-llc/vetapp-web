@@ -1,14 +1,17 @@
 "use client";
+import { useBranch,changeBranch,readBranchId } from "@/lib/hooks/useBranch";
+import { Alerts } from "@/components/dashboard/Operations";
 
 import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
+import {PageZoom} from "@/components/dashboard/PageZoom";
 import { LocaleToggle } from "@/components/locale-toggle";
 import { getClinicInfo, getStoredSession, signOut } from "@/lib/utils/session";
 import { PinQuickLogin } from "@/components/layout/pin-quick-login";
 import { PortalAccess } from "@/components/layout/portal-access";
-import { useStaff } from "@/lib/hooks/useClinicFeatures";
+import { useStaff,usePermissions } from "@/lib/hooks/useClinicFeatures";
 import { clinicPhotoUrl, memberPhotoUrl, usePhotos } from "@/lib/hooks/usePhotos";
 import { Avatar } from "@/components/ui/avatar";
 import { DashboardViewProvider, useDashboardView } from "@/lib/context/DashboardViewContext";
@@ -57,7 +60,9 @@ const chevronsIcon = (
 );
 
 function useMenuItems() {
+  const access=usePermissions();
   const tc = useTranslations("clinic");
+  const tt = useTranslations("templates");
   const tm = useTranslations("menu");
   const { data: admin } = useAdminMode();
   const items: { id: ViewId; label: string; icon: React.ReactNode; locked?: boolean }[] = [
@@ -92,6 +97,11 @@ function useMenuItems() {
       icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M17.707 9.293a1 1 0 010 1.414l-7 7a1 1 0 01-1.414 0l-7-7A.997.997 0 012 10V5a3 3 0 013-3h5c.256 0 .512.098.707.293l7 7zM5 6a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" /></svg>,
     },
     {
+      id: "templates",
+      label: tt("title"),
+      icon: <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h5" /></svg>,
+    },
+    {
       id: "staff",
       label: tm("team"),
       icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.973 0 004 15v3H1v-3a3 3 0 013.75-2.906z" /></svg>,
@@ -115,7 +125,8 @@ function useMenuItems() {
   // Admin-mode views: hidden from vets who can never open them, marked
   // with a lock until this sign-in unlocks admin mode.
   return items
-    .filter((item) => !ADMIN_VIEWS.has(item.id) || !!admin?.role)
+    .filter(item=> (item.id!=="expenses"||access.expenses) && (item.id!=="templates"||!access.employee) && (item.id!=="shop"||access.sales||access.stock))
+    .filter((item) => !ADMIN_VIEWS.has(item.id) || (!!admin?.role && !(admin.branch && item.id==="promo")))
     .map((item) => ({ ...item, locked: ADMIN_VIEWS.has(item.id) && !admin?.unlocked }));
 }
 
@@ -449,8 +460,8 @@ function NavBar({ menu }: { menu: React.ReactNode }) {
         {menu}
 
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {!isAdmin && <AdminModePill />}
-          <LocaleToggle />
+          {!isAdmin && <><BranchMenu/><AdminModePill /></>}
+          <PageZoom/><LocaleToggle />
           <button
             onClick={signOut}
             className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-foreground-muted transition-all hover:border-red-200 hover:bg-red-50 hover:text-red-600 active:scale-[0.97] cursor-pointer"
@@ -471,7 +482,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const showSide = !isAdmin && layout === "side";
 
   return (
-    <div data-clinic-dashboard={isAdmin ? undefined : ""} className="flex min-h-screen flex-col bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd]">
+    <div data-clinic-dashboard="" className="flex min-h-screen flex-col bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd]">
+      {!isAdmin && <Alerts />}
       <NavBar
         menu={isAdmin ? null : (
           <TopMenu expanded={expanded} onToggle={toggle} className={showSide ? "md:hidden" : ""} />
@@ -497,4 +509,34 @@ export default function DashboardLayout({
       </DashboardViewProvider>
     </PortalAccess>
   );
+}
+
+function BranchMenu(){
+ const {data}=useStaff(true),branch=useBranch(),t=useTranslations("teamProfile"),all=useTranslations("templates");
+ const me=data?.find(m=>m.id===Number(getStoredSession()?.user.id));
+ const restricted=me?.role!=="owner" && !!me?.branches?.length;
+ const branches=[...new Set(restricted?me?.branches:data?.flatMap(m=>m.branches??[]))].filter(b=>!me?.blockedBranches?.includes(b));
+ const active=me?.activeBranch??"";
+ // Set while a picked branch reloads the page: the staff data still names
+ // the old branch until then, and must not switch it back.
+ const switching=useRef(false);
+ useEffect(()=>{
+ if(!me||switching.current)return;
+ if(branch===active){
+   const storedId=readBranchId();
+   const activeId=me.branchIds?.[active];
+   if(active && activeId && storedId!==String(activeId)){
+     changeBranch(active,activeId);
+     if(storedId) window.location.reload();
+   }
+   return;
+ }
+ changeBranch(active,me.branchIds?.[active]);
+ if(branch)window.location.reload();
+ },[me,branch,active]);
+ if(!branches.length&&!branch)return null;
+ return <select className="max-w-36 rounded-lg bg-white border border-gray-200 py-1.5 px-2 text-sm" aria-label={t("branch")} value={branch} onChange={e=>{switching.current=true;changeBranch(e.target.value,me?.branchIds?.[e.target.value]);window.location.reload()}}>
+ {!restricted && <option value="">{t("branch")} · {all("all")}</option>}
+ {branches.map(b=><option key={b}>{b}</option>)}
+ </select>
 }

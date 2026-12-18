@@ -1,11 +1,17 @@
 "use client";
+import { getStoredSession } from "@/lib/utils/session";
+import { useBranch } from "@/lib/hooks/useBranch";
+import { AlertAction } from "@/components/dashboard/Operations";
 
+import { useRouter } from "@/i18n/navigation";
+import { visitHref } from "@/lib/utils/routes";
+import { usePermissions } from "@/lib/hooks/useClinicFeatures";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  useAllergies, useCertificate, useAppointments, useSlots, useStaff, type CertTreatment,
+  useAllergies, useCertificate, useAppointments, useSlots, useStaff, usePrices, type CertTreatment, type Appointment,
 } from "@/lib/hooks/useClinicFeatures";
 import { Button, ConfirmButton, Empty, Field, Modal, Notice, inputClass } from "@/components/ui/kit";
 import { useRegister } from "../FiscalCheckout";
@@ -355,14 +361,27 @@ export function BookAppointmentModal({
   const [time, setTime] = useState("");
   const [choice, setChoice] = useState("");
   const [customName, setCustomName] = useState("");
+  const {data:prices}=usePrices(true);
+  const team=useTranslations("teamProfile");
+  const initialBranch=useBranch();
+  const [branch,setBranch]=useState(initialBranch);
+  const branches=initialBranch?[initialBranch]:[...new Set(staff?.flatMap(m=>m.branches??[]))];
+  const current=Number(getStoredSession()?.user.id);
+  const assigned=staff?.find(m=>m.id===(Number(vet)||current))?.branches??[];
+  const bookable=prices?.filter(p=>(p.catalog||!prices.some(other=>other.name===p.name&&other.catalog))&&(!p.catalog?.branches?.length||p.catalog.branches.includes(branch))&&!p.catalog?.disabled&&!["drug","supply"].includes(p.catalog?.category??""))??[];
   const tpname = choice === OTHER_PROCEDURE ? customName : choice;
+  const matches=bookable.filter(p=>p.name===tpname.trim());
+  const allowed=matches.some(p=>!p.catalog?.vets?.length)?[]:matches.flatMap(p=>p.catalog?.vets??[]);
+  const needsVet=!!branch||allowed.length>0;
+  const needsBranch=!branch && assigned.length>0;
+  const unavailable=prices?.some(p=>p.name===tpname.trim())&&!matches.length;
   const [price, setPrice] = useState("");
   const [koment, setKoment] = useState("");
   const [pname, setPname] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const qc = useQueryClient();
-  const { data: slots, isFetching: slotsLoading } = useSlots(date, vet);
+  const { data: slots, isFetching: slotsLoading } = useSlots((needsVet&&!vet)||needsBranch?"":date, vet, branch, Math.max(30,...matches.filter(p=>!p.catalog?.vets?.length||p.catalog.vets.includes(Number(vet)||current)).map(p=>p.catalog?.duration||0)));
 
   const book = async () => {
     setBusy(true);
@@ -370,7 +389,7 @@ export function BookAppointmentModal({
     try {
       await apiRequest("POST", "/appointments", {
         uuid: petId || undefined, owner: ownerId || undefined, pname: petId ? undefined : pname.trim(),
-        date, time: time || undefined, vetname: vet || undefined, tpname: tpname.trim(), price: price.trim(), koment,
+        branch, date, time: time || undefined, vetname: vet || undefined, tpname: tpname.trim(), price: price.trim(), koment,
       });
       qc.invalidateQueries({ queryKey: ["slots"] });
       onBooked();
@@ -391,10 +410,14 @@ export function BookAppointmentModal({
               <input className={inputClass} value={pname} onChange={(e) => setPname(e.target.value)} />
             </Field>
           )}
+          {branches.length>0&&<Field label={team("branch")+(needsBranch?" *":"")} className="sm:col-span-2"><select className={inputClass} value={branch} disabled={!!initialBranch} onChange={e=>{setBranch(e.target.value);setVet("");setChoice("");setPrice("");setTime("")}}><option value="">—</option>{branches.map(b=><option key={b}>{b}</option>)}</select></Field>}
           <Field label={t("procedure")}>
-            <select className={inputClass} value={choice} onChange={(e) => setChoice(e.target.value)}>
+            <select className={inputClass} value={choice} onChange={(e) => {
+              setChoice(e.target.value);setVet("");setTime("");
+              const options=bookable.filter(p=>p.name===e.target.value);setPrice(options.length===1?options[0].price:"");
+            }}>
               <option value="">—</option>
-              {BOOKABLE_PROCEDURES.map((p) => <option key={p} value={p}>{p}</option>)}
+              {[...new Set([...bookable.map(x=>x.name),...BOOKABLE_PROCEDURES.filter(n=>!prices?.some(p=>p.name===n))])].map((p) => <option key={p} value={p}>{p}</option>)}
               <option value={OTHER_PROCEDURE}>{t("otherProcedure")}</option>
             </select>
             {choice === OTHER_PROCEDURE && (
@@ -403,10 +426,10 @@ export function BookAppointmentModal({
           </Field>
           <Field label={t("price")}><input className={inputClass} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
           <Field label={t("date")}><input type="date" className={inputClass} min={todayGeorgia()} value={date} onChange={(e) => { setDate(e.target.value); setTime(""); }} /></Field>
-          <Field label={t("vet")}>
+          <Field label={t("vet")+(needsVet?" *":"")}>
             <select className={inputClass} value={vet} onChange={(e) => { setVet(e.target.value); setTime(""); }}>
-              <option value="">{t("you")}</option>
-              {(staff ?? []).map((s) => <option key={s.id} value={String(s.id)}>{s.first_name}</option>)}
+              <option value="">{allowed?.length||branch?"—":t("you")}</option>
+              {(staff ?? []).filter(s=>(!branch||!s.branches?.length||s.branches.includes(branch))&&(!allowed?.length||allowed.includes(s.id))).map((s) => <option key={s.id} value={String(s.id)}>{s.first_name}</option>)}
             </select>
           </Field>
           <Field label={t("comment")} className="sm:col-span-2"><input className={inputClass} value={koment} onChange={(e) => setKoment(e.target.value)} /></Field>
@@ -430,7 +453,7 @@ export function BookAppointmentModal({
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>{t("cancel")}</Button>
-          <Button onClick={book} disabled={busy || !tpname.trim() || !date || (!petId && !pname.trim())}>{busy ? t("saving") : t("book")}</Button>
+          <Button onClick={book} disabled={busy || (!!time && !slots?.some(s=>s.available&&s.time===time)) || unavailable || (branch?!vet||(assigned.length>0&&!assigned.includes(branch)):assigned.length>0) || (!!allowed?.length&&!allowed.includes(Number(vet))) || !tpname.trim() || !date || (!petId && !pname.trim())}>{busy ? t("saving") : t("book")}</Button>
         </div>
       </div>
     </Modal>
@@ -444,6 +467,21 @@ export function PetAppointments({ petId }: { petId: string }) {
   const { data, isLoading } = useAppointments(todayGeorgia(), "", petId);
   const refresh = () => qc.invalidateQueries({ queryKey: ["appointments"] });
   const [err, setErr] = useState<string | null>(null);
+  const op = useTranslations("operations");
+  const access = usePermissions();
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
+  const start = async (id: number) => {
+    setOpening(true);
+    setErr(null);
+    try {
+      await apiRequest("POST", `/appointments/${id}/start`);
+      router.push(visitHref(petId));
+    } catch (e) {
+      setOpening(false);
+      setErr(e instanceof Error ? e.message : t("error"));
+    }
+  };
   const cancel = async (id: number) => {
     setErr(null);
     try {
@@ -464,13 +502,63 @@ export function PetAppointments({ petId }: { petId: string }) {
       ) : (
         <ul className="space-y-2">
           {data.data.map((a) => (
-            <li key={a.id} className="flex items-center justify-between gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm">
-              <span><b>{a.date}</b> {a.time || t("noTime")} · {a.tpname}{a.price ? ` · ${a.price} ${currency}` : ""}</span>
-              <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => cancel(a.id)}>{t("cancelAppointment")}</ConfirmButton>
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm">
+              <span><b>{a.date}</b> {a.time || t("noTime")} · {a.tpname}{a.branch && " · "+a.branch}{a.price ? ` · ${a.price} ${currency}` : ""}</span>
+              {a.date === todayGeorgia() && access.procedures && String(getStoredSession()?.user.id) === a.vetname &&
+                <Button small disabled={opening} onClick={() => start(a.id)}>{op("startVisit")}</Button>}
+              {access.bookings && <AlertAction kind="waiting" pet={petId} vet={a.vetname} />}
+              {access.bookings && <><Reschedule booking={a}/><ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => cancel(a.id)}>{t("cancelAppointment")}</ConfirmButton></>}
             </li>
           ))}
         </ul>
       )}
     </div>
   );
+}
+
+export function Reschedule({booking:a}:{booking:Appointment}) {
+  const t=useTranslations("features"), visit=useTranslations("visit");
+  const [open,show]=useState(false), [date,setDate]=useState(a.date), [vet,setVet]=useState(a.vetname);
+  const [time,setTime]=useState(""), [busy,setBusy]=useState(false), [error,setError]=useState("");
+  const qc=useQueryClient();
+  const {data:staff}=useStaff();
+  const {data:prices}=usePrices();
+  const currentBranch=useBranch();
+  const team=useTranslations("teamProfile");
+  const [location,setLocation]=useState("");
+  const branches=[...new Set(staff?.flatMap(m=>m.branches??[]))];
+  const branch=a.branch || currentBranch || location;
+  const matches=prices?.filter(p=>p.name===a.tpname && (p.catalog||!prices.some(other=>other.name===p.name&&other.catalog)) && !p.catalog?.disabled && (!p.catalog?.branches?.length||p.catalog.branches.includes(branch)));
+  const {data:slots,isFetching}=useSlots(open&&vet?date:"",vet,branch,a.duration,a.id);
+  async function move(){
+    setBusy(true);setError("");
+    try{
+      await apiRequest("PUT","/appointments/"+a.id+(branch ? "?branch="+encodeURIComponent(branch) : ""),{date,time,vetname:vet});
+      show(false);
+      await qc.invalidateQueries({queryKey:["appointments"]});
+    }catch(e){setError(e instanceof Error?e.message:t("error"));setTime("");}
+    finally{setBusy(false);qc.invalidateQueries({queryKey:["slots"]});}
+  }
+  return <>
+    <Button small variant="secondary" onClick={()=>{setDate(a.date);setVet(a.vetname);setTime("");setError("");show(true)}}>{visit("reschedule")}</Button>
+    {open&&<Modal open onClose={()=>show(false)} title={visit("reschedule")}>
+      <div className="space-y-3">
+        <p>{a.pname} · {a.tpname} · {a.date} {a.time} {branch}</p>
+        {!a.branch&&!currentBranch&&branches.length>0&&<Field label={team("branch")}><select className={inputClass} value={location} onChange={e=>{setLocation(e.target.value);setVet("");setTime("")}}>
+          <option value="">—</option>{branches.map(b=><option key={b}>{b}</option>)}
+        </select></Field>}
+        <Field label={t("date")}><input type="date" className={inputClass} min={todayGeorgia()} value={date} onChange={e=>{setDate(e.target.value);setTime("")}}/></Field>
+        <Field label={t("vet")}><select className={inputClass} value={vet} onChange={e=>{setVet(e.target.value);setTime("")}}>
+          <option value="">—</option>
+          {staff?.filter(s=>(!branch||!s.branches?.length||s.branches.includes(branch))&&(!matches?.length||matches.some(p=>!p.catalog?.vets?.length||p.catalog.vets.includes(s.id)))).map(s=><option key={s.id} value={s.id}>{s.first_name}</option>)}
+        </select></Field>
+        <Field label={t("time")}><select className={inputClass} disabled={isFetching} value={time} onChange={e=>setTime(e.target.value)}>
+          <option value="">—</option>
+          {slots?.filter(s=>s.available).map(s=><option key={s.time}>{s.time}</option>)}
+        </select></Field>
+        {error&&<Notice>{error}</Notice>}
+        <Button disabled={busy||!vet||!time||!date||date<todayGeorgia()||isFetching} onClick={move}>{t("save")}</Button>
+      </div>
+    </Modal>}
+  </>;
 }

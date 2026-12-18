@@ -5836,6 +5836,7 @@ export interface components {
             sent_sms?: boolean;
         };
         "internal_handlers.AdminModeStatus": {
+            branch?: string;
             email?: string;
             phone?: string;
             /** @description owner, admin, platform, or "" for a vet who cannot unlock. */
@@ -5900,6 +5901,22 @@ export interface components {
             /** @description the full record, as the history endpoint shows it */
             procedure?: components["schemas"]["internal_handlers.OwnerProcedureItem"];
             type: string;
+        };
+        "internal_handlers.Catalog": {
+            perKg?: string;
+            branches?: string[];
+            category?: string;
+            disabled?: boolean;
+            duration?: number;
+            expiry?: string;
+            material?: string;
+            product?: string;
+            quantity?: string;
+            serial?: string;
+            species?: string;
+            subtype?: string;
+            unit?: string;
+            vets?: number[];
         };
         "internal_handlers.CertificateOwner": {
             address: string;
@@ -6032,6 +6049,7 @@ export interface components {
             variety?: string;
         };
         "internal_handlers.CreatePriceRequest": {
+            catalog?: components["schemas"]["internal_handlers.Catalog"];
             name: string;
             price: string;
         };
@@ -6055,13 +6073,22 @@ export interface components {
             date3?: string;
             deh?: string;
             diagn?: string;
+            /**
+             * @description Expiry, Quantity and Unit are the drug's expiry date (YYYY-MM-DD)
+             *     and the amount given ("1", "0.5") in one of the units listed for the
+             *     type (procedureUnits). Vaccination, dehelminization and
+             *     ectoparasite prevention only.
+             */
+            expiry?: string;
             koment?: string;
+            lines?: components["schemas"]["vetapp-backend_internal_models.VisitLine"][];
             nout?: string;
             owner?: string;
             ownern?: string;
             phone?: string;
             pname?: string;
             price?: string;
+            quantity?: string;
             sax?: string;
             ser?: string;
             test1?: string;
@@ -6074,6 +6101,7 @@ export interface components {
             test8?: string;
             tp: number;
             tpname?: string;
+            unit?: string;
             uuid: string;
             vac?: string;
             vac1?: string;
@@ -6092,6 +6120,7 @@ export interface components {
              *     Defaults to the caller. Must be a vet at the caller's clinic.
              */
             vetname?: string;
+            visitKey?: string;
         };
         "internal_handlers.CreateShopRequest": {
             comment?: string;
@@ -6169,7 +6198,11 @@ export interface components {
             depends_on?: string;
             /** @description panel heading for grouped test results */
             group?: string;
-            /** @description Kind: text | textarea | select | result (positive/negative) | date | money */
+            /**
+             * @description Kind: text | textarea | select | result (positive/negative) | date
+             *     | money | quantity (a number plus one of Units, saved as quantity
+             *     and unit)
+             */
             kind: string;
             label: string;
             /**
@@ -6180,7 +6213,14 @@ export interface components {
             options_by?: {
                 [key: string]: string[];
             };
+            /**
+             * @description Presets for a date field: quick picks counted from the procedure
+             *     date — "21d", "3m", "1y" (days, months, years).
+             */
+            presets?: string[];
             required?: boolean;
+            /** @description Units for a quantity field. */
+            units?: string[];
         };
         "internal_handlers.HomeProcedureItem": {
             active: boolean;
@@ -6586,6 +6626,7 @@ export interface components {
             locked?: boolean;
         };
         "internal_handlers.PriceResponse": {
+            catalog?: components["schemas"]["internal_handlers.Catalog"];
             id: number;
             name: string;
             price: string;
@@ -6625,14 +6666,18 @@ export interface components {
             tpname?: string;
         };
         "internal_handlers.ProductRequest": {
+            expiry?: string;
             name: string;
             quantity?: number;
+            serial?: string;
             unitPrice: string;
         };
         "internal_handlers.ProductResponse": {
+            expiry?: string;
             id: number;
             name: string;
             quantity: number;
+            serial?: string;
             unitPrice: string;
         };
         "internal_handlers.PublicPetInfo": {
@@ -6800,10 +6845,17 @@ export interface components {
             admin?: boolean;
         };
         "internal_handlers.StaffResponse": {
+            activeBranch?: string;
+            blockedBranches?: string[];
+            branches?: string[];
             email: string;
+            employee?: boolean;
             first_name: string;
             id: number;
             last_name: string;
+            permissions?: {
+                [key: string]: boolean;
+            };
             phone: string;
             /** @description owner, admin, or empty for a regular vet (see admin_mode.go). */
             role?: string;
@@ -6867,8 +6919,10 @@ export interface components {
             weight?: string;
         };
         "internal_handlers.UpdateProductRequest": {
+            expiry?: string;
             name?: string;
             quantity?: number;
+            serial?: string;
             unitPrice?: string;
         };
         "internal_handlers.UserResponse": {
@@ -6928,9 +6982,16 @@ export interface components {
             deh?: string;
             /** @description Diagnosis */
             diagn?: string;
+            /**
+             * @description App-only details from vetapp_private.procedure_details (see
+             *     handlers/procedure_details.go), not columns of `vaccination`: the
+             *     drug's expiry date and the amount given with its unit.
+             */
+            expiry?: string;
             id?: number;
             /** @description Vet-internal notes */
             koment?: string;
+            lines?: components["schemas"]["vetapp-backend_internal_models.VisitLine"][];
             /** @description edit-log message column (NOT the pet name — that's PName) */
             name?: string;
             /** @description Treatment */
@@ -6949,6 +7010,7 @@ export interface components {
             pname?: string;
             /** @description Price in GEL */
             price?: string;
+            quantity?: string;
             /** @description pet sex denormalized */
             sax?: string;
             /** @description Vaccine serial / batch number */
@@ -6972,6 +7034,7 @@ export interface components {
             tp?: number;
             /** @description Procedure type display name */
             tpname?: string;
+            unit?: string;
             /** @description Pet ID (as string) */
             uuid?: string;
             /** @description Vaccine/procedure name OR tp=11 drops-custom OR tp=12 custom drug */
@@ -6997,6 +7060,15 @@ export interface components {
             vacn?: string;
             /** @description Vet member ID (numeric string) — empty/0 means owner-added */
             vetname?: string;
+            visitKey?: string;
+        };
+        "vetapp-backend_internal_models.VisitLine": {
+            excluded?: boolean;
+            id?: number;
+            name?: string;
+            quantity?: string;
+            unit?: string;
+            unitPrice?: string;
         };
     };
     responses: never;

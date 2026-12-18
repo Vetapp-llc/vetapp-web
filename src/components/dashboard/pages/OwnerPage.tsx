@@ -1,4 +1,5 @@
 "use client";
+import {usePermissions} from "@/lib/hooks/useClinicFeatures";
 
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -12,6 +13,7 @@ import { localizeSex, localizeSpeciesValue, speciesEmoji } from "@/lib/utils/loc
 import { ageParts, petHref, visitHref } from "@/lib/utils/routes";
 import { Notice } from "@/components/ui/kit";
 import { PageHeader, PhoneLink, Skeleton, pageCard, sectionTitle } from "./PageChrome";
+import { useRegister } from "../FiscalCheckout";
 
 type OwnerPet = { id: string; name: string; species: string; breed: string; sex: string; chip: string; birth?: string | null; color: string };
 
@@ -116,6 +118,7 @@ function OwnerForm({ owner, personalId, pets, onClose }: {
     setF((prev) => ({ ...prev, [k]: v }));
   };
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
+  const {employee}=usePermissions();
   const locked = !!owner.hasAccount;
   const contactsChanged = f.first !== initial.first || f.last !== initial.last || f.phone !== initial.phone || f.email !== initial.email;
   // A phone on record can be replaced but not removed (it decides who may
@@ -176,7 +179,7 @@ function OwnerForm({ owner, personalId, pets, onClose }: {
           <button
             type="button"
             onClick={save}
-            disabled={!dirty || busy || !valid}
+            hidden={employee} disabled={employee || !dirty || busy || !valid}
             className="rounded-xl bg-primary px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
             {busy ? t("saving") : t("save")}
@@ -189,7 +192,7 @@ function OwnerForm({ owner, personalId, pets, onClose }: {
 
       {err && <div className="lg:col-span-12"><Notice>{err}</Notice></div>}
 
-      <section className={`${pageCard} p-5 lg:col-span-7`}>
+      <fieldset disabled={employee} className={`${pageCard} p-5 lg:col-span-7`}>
         {locked && (
           <p className="mb-4 flex items-start gap-2 rounded-xl bg-primary/[0.05] px-3.5 py-2.5 text-xs text-primary-dark ring-1 ring-primary/10">
             <span aria-hidden="true">📱</span>
@@ -282,7 +285,7 @@ function OwnerForm({ owner, personalId, pets, onClose }: {
           </label>
         </div>
         <p className="mt-4 text-[11px] text-foreground-muted/70">{t("clinicOnlyHint")}</p>
-      </section>
+      </fieldset>
     </>
   );
 }
@@ -332,6 +335,7 @@ function PetTile({ pet, ownerId }: { pet: OwnerPet; ownerId: string }) {
   const tc = useTranslations("clinic");
   const locale = useLocale();
   const { data: records } = usePetProcedures(pet.id);
+  const currency = useRegister().data?.enabled ? "₽" : "₾";
   const { data: unpaid } = useUnpaidProcedures(pet.id);
   const age = ageParts(pet.birth);
   const last = records?.data?.[0]?.date;
@@ -353,7 +357,7 @@ function PetTile({ pet, ownerId }: { pet: OwnerPet; ownerId: string }) {
       </Link>
       <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
         <span className="rounded-full bg-gray-50 px-2.5 py-1 text-foreground-muted ring-1 ring-gray-100">{t("lastVisit")}: <b className="text-primary-dark">{last || "—"}</b></span>
-        {debt > 0 && <span className="rounded-full bg-red-50 px-2.5 py-1 font-semibold text-red-700 ring-1 ring-red-100">{t("debt")}: {debt} ₾</span>}
+        {debt > 0 && <span className="rounded-full bg-red-50 px-2.5 py-1 font-semibold text-red-700 ring-1 ring-red-100">{t("debt")}: {debt} {currency}</span>}
       </div>
       <div className="mt-3 flex gap-2 border-t border-gray-100 pt-3">
         <Link href={petHref(pet.id, ownerId)} className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-center text-sm font-semibold text-primary-dark transition-colors hover:bg-gray-50">

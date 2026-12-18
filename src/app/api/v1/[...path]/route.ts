@@ -1,9 +1,10 @@
+import { forwardedPeer } from "@/lib/utils/client-ip";
 import { NextRequest, NextResponse } from "next/server";
 
 import { isSameOrigin, PORTAL_COOKIE, portalJSON, portalSession } from "@/lib/utils/portal-cookie";
 
 const GO_API = process.env.NEXT_PUBLIC_API_URL!;
-const FORWARD_HEADERS = ["accept", "content-type", "idempotency-key"];
+const FORWARD_HEADERS = ["accept", "content-type", "idempotency-key", "x-vetapp-branch", "x-vetapp-branch-id"];
 const PORTAL_AUTH = new Set(["me", "change-password", "pin", "admin-mode"]);
 // Sub-paths of an allowed auth path: /auth/admin-mode/code, /unlock.
 const PORTAL_AUTH_SUB = new Map([["admin-mode", new Set(["code", "unlock"])]]);
@@ -33,6 +34,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
 
   let res: Response;
   try {
+    for(const [key,value] of Object.entries(forwardedPeer(request))) headers.set(key,value);
     res = await fetch(target, {
       method: request.method,
       headers,

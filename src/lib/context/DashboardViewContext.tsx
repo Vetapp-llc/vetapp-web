@@ -1,11 +1,12 @@
 "use client";
 
+import { afterDialogClose } from "@/lib/hooks/useBackClose";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 export type ViewId =
   | "home" | "reminders" | "expenses" | "help"
   | "stats" | "patients"
-  | "shop" | "prices" | "staff" | "appointments" | "promo" | "account";
+  | "templates" | "shop" | "prices" | "staff" | "appointments" | "promo" | "account";
 
 interface DashboardViewContextValue {
   view: ViewId;
@@ -43,7 +44,7 @@ export function DashboardViewProvider({ children }: { children: React.ReactNode 
   // A view opened from home is a history entry, so the browser / phone
   // Back button returns home instead of leaving the dashboard. Switching
   // between views replaces the entry; going home pops it.
-  const setView = useCallback((v: ViewId) => {
+  const setView = useCallback((v: ViewId) => afterDialogClose(() => {
     const cur = current.current;
     if (cur === v) return;
     if (v === "home") {
@@ -55,7 +56,7 @@ export function DashboardViewProvider({ children }: { children: React.ReactNode 
     else window.history.replaceState(state, "");
     current.current = v;
     setViewState(v);
-  }, []);
+  }), []);
 
   const resetHome = useCallback(() => {
     setView("home");

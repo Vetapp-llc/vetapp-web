@@ -1,3 +1,5 @@
+import {getStoredSession} from "@/lib/utils/session";
+import {useBranch,branchCatalog} from "./useBranch";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiRequest, qs } from "@/lib/api/request";
 import type { PaginatedResponse } from "@/lib/types/api";
@@ -5,7 +7,11 @@ import type { PaginatedResponse } from "@/lib/types/api";
 // Hooks for the clinic features added for PHP parity. Shapes mirror the
 // Go handlers' JSON; column names are the legacy `vaccination` columns.
 
+export interface VisitLine { id:number; name:string; quantity:string; unitPrice:string; unit:string; excluded:boolean }
 export interface ProcedureRow {
+  visitKey?: string;
+  visitStart?: string; visitEnd?: string; jointVet?: string;
+  lines?: VisitLine[];
   id: number;
   uuid: string;
   date: string;
@@ -26,18 +32,22 @@ export interface ProcedureRow {
   pname: string; // pet name
   owner: string; // owner personal ID
   ownern: string; // owner name
+  /** App-only details (vaccination, dehelminization, ectoparasites). */
+  expiry?: string; quantity?: string; unit?: string;
 }
 
-export interface StaffMember { id: number; first_name: string; last_name: string; email: string; phone: string; status: string; role?: "owner" | "admin" }
-export interface PriceItem { id: number; name: string; price: string }
+export interface StaffMember { branchIds?:Record<string,number>; permissions?: Record<string, boolean>; employee?: boolean; activeBranch?:string; blockedBranches?:string[]; branches?:string[]; id: number; first_name: string; last_name: string; email: string; phone: string; status: string; role?: "owner" | "admin" }
+export type PriceItem = import("@/lib/types/api").PriceResponse;
 export interface Sale {
   id: number; name: string; price: string; date: string; method: string; comment: string;
   /** Set on sales made from stock. */
   productId?: number; quantity?: number;
 }
-export interface Product { id: number; name: string; quantity: number; unitPrice: string }
+export interface Product { clinicalUnit?:string; serial?:string; expiry?:string; id: number; name: string; quantity: number; unitPrice: string }
 export interface SalesTotals { card: string; cash: string; total: string }
 export interface Appointment {
+  duration?:number;
+  branch?:string;
   id: number; uuid: string; date: string; booked_on: string; time: string; vetname: string;
   pname: string; owner: string; ownern: string; tpname: string; price: string; koment: string;
 }
@@ -83,7 +93,6 @@ export function useDayProcedures(date: string) {
   return useQuery<PaginatedResponse<ProcedureRow>>({
     queryKey: ["day-procedures", date],
     queryFn: () => GET(`/procedures${qs({ date_from: date, date_to: date, pageSize: 200 })}`),
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -101,6 +110,8 @@ export function useInvalidatePet() {
   return (petId: string) => {
     qc.invalidateQueries({ queryKey: ["pet-procedures", petId] });
     qc.invalidateQueries({ queryKey: ["clinic-pet", petId] });
+    qc.invalidateQueries({ queryKey: ["pet-files",petId] });
+    qc.invalidateQueries({queryKey:["shop-products"]});
     qc.invalidateQueries({ queryKey: ["clinic-daily-stats"] });
   };
 }
@@ -141,17 +152,28 @@ export function useProcedureFiles(petId: string, procId: number | null) {
 
 /* ─── Clinic lists ─── */
 
-export function useStaff() {
-  return useQuery<StaffMember[]>({ queryKey: ["clinic-staff"], queryFn: () => GET("/staff") });
+export function useStaff(includeEmployees=false) {
+  return useQuery<StaffMember[]>({ queryKey: ["clinic-staff"], queryFn: () => GET("/staff"),select: rows=>includeEmployees?rows:rows.filter(row=>!row.employee) });
 }
 
-export function usePrices() {
-  return useQuery<PriceItem[]>({ queryKey: ["clinic-prices"], queryFn: () => GET("/prices") });
+export function usePermissions(){
+ const session=getStoredSession();
+ const {data}=useStaff(true);
+ const current=data?.find(row=>row.id===Number(session?.user.id));
+ const full=session?.clinic?.groupId==="4";
+ const can=(permission:string)=>full||current?.permissions?.[permission]===true;
+ return {bookings:can("bookings"),procedures:can("procedures"),payments:can("payments"),expenses:can("expenses"),sales:can("sales"),stock:can("stock"),employee:session?.clinic?.groupId==="5"};
 }
 
-export function useSales(from: string, to: string, page: number) {
+export function usePrices(all=false) {
+  const branch=useBranch();
+  return useQuery<PriceItem[]>({ queryKey: ["clinic-prices"], select: rows=>branchCatalog(all?"":branch,rows), queryFn: () => GET("/prices") });
+}
+
+export function useSales(from: string, to: string, page: number, enabled = true) {
   return useQuery<PaginatedResponse<Sale> & { totals: SalesTotals }>({
     queryKey: ["shop", from, to, page],
+    enabled,
     queryFn: () => GET(`/shop${qs({ date_from: from, date_to: to, page, pageSize: 50 })}`),
     placeholderData: keepPreviousData,
   });
@@ -162,19 +184,19 @@ export function useProducts() {
 }
 
 export function useAppointments(from: string, to: string, petId?: string) {
+  const branch=useBranch();
   return useQuery<PaginatedResponse<Appointment>>({
-    queryKey: ["appointments", from, to, petId ?? ""],
-    queryFn: () => GET(`/appointments${qs({ date_from: from, date_to: to, pet_id: petId, pageSize: 200 })}`),
-    placeholderData: keepPreviousData,
+    queryKey: ["appointments", from, to, petId ?? "",branch],
+    queryFn: () => GET(`/appointments${qs({ date_from: from, date_to: to, pet_id: petId, branch, pageSize: 200 })}`),
   });
 }
 
 /** Free and taken times for one vet and day. Always re-read when shown: a
  * cached list offered a slot that had just been booked. */
-export function useSlots(date: string, vetId: string) {
+export function useSlots(date: string, vetId: string, branch="", duration=30, except?:number) {
   return useQuery<Slot[]>({
-    queryKey: ["slots", date, vetId],
-    queryFn: () => GET(`/appointments/slots${qs({ date, vet_id: vetId })}`),
+    queryKey: ["slots", date, vetId, branch, duration,except],
+    queryFn: () => GET(`/appointments/slots${qs({ date, vet_id: vetId, branch, duration,except })}`),
     enabled: !!date,
     staleTime: 0,
     refetchOnMount: "always",

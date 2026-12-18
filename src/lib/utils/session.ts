@@ -24,7 +24,7 @@ export function saveSession(session: StoredSession): void {
 }
 
 export function isPortalRole(groupId: string | undefined): boolean {
-  return groupId === "2" || groupId === "4";
+  return groupId === "2" || groupId === "4" || groupId === "5";
 }
 
 export function sessionExpiresAt(session: StoredSession): number {

@@ -19,11 +19,16 @@ body {
   min-height: 100%;
 }
 
-/* Clinics work on desktops, where the site read best at 125% browser
-   zoom. Sizes are in rem, so a larger root size scales the whole page the
-   same way; breakpoints stay on the browser's 16px. */
+/* Scale rem-based dashboard controls without scaling viewport units or print pages. */
+@media screen {
+  html:has([data-clinic-dashboard]) {
+    font-size: var(--clinic-scale, 100%);
+  }
+}
+
+/* Keep the existing scale outside the clinic workspace. */
 @media (min-width: 1024px) {
-  html {
+  html:not(:has([data-clinic-dashboard])) {
     font-size: 125%;
   }
 }
@@ -42,6 +47,8 @@ body {
 }
 
 @media print {
+  html { font-size: 100% !important; }
+
   body:has(> .vetapp-print-document) > :not(.vetapp-print-document),
   body > .vetapp-print-document:has(~ .vetapp-print-document) {
     display: none !important;

@@ -7,6 +7,7 @@ import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { useDayProcedures, useStaff, type ProcedureRow } from "@/lib/hooks/useClinicFeatures";
 import { localizeProcedureType } from "@/lib/utils/localize";
 import { useBackClose } from "@/lib/hooks/useBackClose";
+import { usePermissions } from "@/lib/hooks/useClinicFeatures";
 import { FiscalCheckout, useRegister } from "./FiscalCheckout";
 import { DiscountPayment, EMPTY_SPLIT, applyDiscount, paymentFields, round2, type PayMethod, type Split } from "./DiscountPayment";
 
@@ -47,6 +48,8 @@ export function TodayPatients({
   onViewPet: (petId: string) => void;
   onViewOwner: (personalId: string) => void;
 }) {
+  const canCollect = usePermissions().payments;
+  const currency = useRegister().data?.enabled ? "₽" : "₾";
   const t = useTranslations("today");
   const locale = useLocale();
   const today = todayGeorgia();
@@ -101,6 +104,8 @@ export function TodayPatients({
   ) : <span className="text-foreground-muted/40">—</span>;
   const status = (row: ProcedureRow) => isPaid(row) ? (
     <span className="inline-block whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">{t("statusPaid")}</span>
+  ) : !canCollect ? (
+    <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-700">{t("statusUnpaid")}</span>
   ) : (
     <button
       type="button"
@@ -194,7 +199,7 @@ export function TodayPatients({
                     <td className="py-2.5 pr-3">{ownerButton(row)}</td>
                     <td className="py-2.5 pr-3 text-primary-dark">{localizeProcedureType(row.tpname, locale)}</td>
                     <td className="py-2.5 pr-3 text-primary-dark">{vetOf(row) || <span className="text-foreground-muted/40">—</span>}</td>
-                    <td className="py-2.5 pr-3 text-right font-semibold tabular-nums text-primary-dark">{priceOf(row)} ₾</td>
+                    <td className="py-2.5 pr-3 text-right font-semibold tabular-nums text-primary-dark">{priceOf(row)} {currency}</td>
                     <td className="py-2.5">{status(row)}</td>
                   </tr>
                 ))}
@@ -207,7 +212,7 @@ export function TodayPatients({
                 <li key={row.id} className="rounded-xl border border-gray-100 p-3 text-sm">
                   <div className="flex items-start justify-between gap-2">
                     {petButton(row)}
-                    <span className="font-semibold tabular-nums text-primary-dark">{priceOf(row)} ₾</span>
+                    <span className="font-semibold tabular-nums text-primary-dark">{priceOf(row)} {currency}</span>
                   </div>
                   <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                     <dt className="text-foreground-muted/50">{t("owner")}</dt><dd>{ownerButton(row)}</dd>
@@ -226,7 +231,7 @@ export function TodayPatients({
         )}
       </div>
 
-      {payingPet && payingItems.length > 0 && (
+      {canCollect && payingPet && payingItems.length > 0 && (
         <DayPaymentModal
           petId={payingPet}
           petName={payingItems[0].pname}
@@ -338,7 +343,7 @@ function DayPaymentModal({
                       {localizeProcedureType(i.tpname, locale)}
                       {i.vac ? <span className="ml-1 text-foreground-muted/50">— {i.vac}</span> : null}
                     </span>
-                    <span className="text-sm font-semibold text-primary-dark">{priceOf(i)} ₾</span>
+                    <span className="text-sm font-semibold text-primary-dark">{priceOf(i)} {register.data?.enabled ? "₽" : "₾"}</span>
                   </div>
                 ))}
               </div>

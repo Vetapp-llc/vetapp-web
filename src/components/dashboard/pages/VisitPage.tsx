@@ -8,7 +8,7 @@ import { ownerHref, petHref } from "@/lib/utils/routes";
 import { VisitBuilder } from "../VisitBuilder";
 import { PageHeader, Skeleton, pageCard } from "./PageChrome";
 
-export function VisitPage({ petId, ownerProof }: { petId: string; ownerProof?: string }) {
+export function VisitPage({ petId, ownerProof, initialType }: { initialType?: number; petId: string; ownerProof?: string }) {
   const t = useTranslations("pages");
   const tc = useTranslations("clinic");
   const router = useRouter();
@@ -49,7 +49,8 @@ export function VisitPage({ petId, ownerProof }: { petId: string; ownerProof?: s
         { label: pet.name, href: petHref(id, ownerProof) },
         { label: tc("newVisit") },
       ]} />
-      <VisitBuilder
+      <VisitBuilder weight={pet.weight}
+        initialType={initialType}
         petId={id}
         petName={pet.name ?? ""}
         species={pet.species ?? ""}
@@ -59,6 +60,7 @@ export function VisitPage({ petId, ownerProof }: { petId: string; ownerProof?: s
         defaultDiscount={owner?.discount ?? 0}
         onClose={back}
         onSuccess={() => {
+          qc.invalidateQueries({ queryKey: ["clinic-pet", id] });
           qc.invalidateQueries({ queryKey: ["pet-procedures", id] });
           qc.invalidateQueries({ queryKey: ["day-procedures"] });
         }}

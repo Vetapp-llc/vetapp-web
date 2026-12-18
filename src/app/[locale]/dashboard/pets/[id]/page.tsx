@@ -5,9 +5,9 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ owner?: string | string[] }>;
+  searchParams: Promise<{ owner?: string | string[]; alert?: string }>;
 }) {
   const { id } = await params;
-  const { owner } = await searchParams;
-  return <PetPage petId={decodeURIComponent(id)} ownerProof={typeof owner === "string" ? owner : undefined} />;
+  const { owner, alert } = await searchParams;
+  return <PetPage key={JSON.stringify([id, alert])} petId={decodeURIComponent(id)} ownerProof={typeof owner === "string" ? owner : undefined} />;
 }

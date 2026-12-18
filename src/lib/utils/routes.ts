@@ -7,9 +7,11 @@ export function petHref(petId: string | number, ownerProof?: string): string {
   return `/dashboard/pets/${encodeURIComponent(String(petId))}${q}`;
 }
 
-export function visitHref(petId: string | number, ownerProof?: string): string {
-  const q = ownerProof ? `?owner=${encodeURIComponent(ownerProof)}` : "";
-  return `/dashboard/pets/${encodeURIComponent(String(petId))}/visit${q}`;
+export function visitHref(petId: string | number, ownerProof?: string, tp?: number): string {
+  const q = new URLSearchParams();
+  if (ownerProof) q.set("owner", ownerProof);
+  if (tp) q.set("tp", String(tp));
+  return `/dashboard/pets/${encodeURIComponent(String(petId))}/visit${q.size ? "?" + q : ""}`;
 }
 
 export function ownerHref(personalId: string): string {

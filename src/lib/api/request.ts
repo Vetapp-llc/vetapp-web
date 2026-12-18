@@ -1,3 +1,4 @@
+import { readBranch, readBranchId } from "@/lib/hooks/useBranch";
 import { getStoredSession, sessionExpiresAt, signOut } from "@/lib/utils/session";
 
 /** Error carrying the backend's status and message. */
@@ -29,6 +30,10 @@ export async function apiRequest<T = unknown>(
     throw new ApiError(401, "Session expired");
   }
   const headers: Record<string, string> = { ...extraHeaders };
+  const branch = readBranch();
+  const branchId = readBranchId();
+  if (branch && branchId) headers["X-Vetapp-Branch-Id"] = branchId;
+  if (branch) headers["X-Vetapp-Branch"] = encodeURIComponent(branch);
   let payload: BodyInit | undefined;
   if (body instanceof FormData) {
     payload = body; // browser sets the multipart boundary

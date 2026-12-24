@@ -77,6 +77,11 @@ function useMenuItems() {
       icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M6.5 2C5.12 2 4 3.12 4 4.5S5.12 7 6.5 7 9 5.88 9 4.5 7.88 2 6.5 2zM13.5 2C12.12 2 11 3.12 11 4.5S12.12 7 13.5 7 16 5.88 16 4.5 14.88 2 13.5 2zM3 9c-1.38 0-2.5 1.12-2.5 2.5S1.62 14 3 14s2.5-1.12 2.5-2.5S4.38 9 3 9zM17 9c-1.38 0-2.5 1.12-2.5 2.5S15.62 14 17 14s2.5-1.12 2.5-2.5S18.38 9 17 9zM10 8c-2.21 0-4 2.24-4 5s1.79 5 4 5 4-2.24 4-5-1.79-5-4-5z" /></svg>,
     },
     {
+      id: "stock",
+      label: tm("stock"),
+      icon: <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9" /></svg>,
+    },
+    {
       id: "shop",
       label: tm("shop"),
       icon: <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M3 1a1 1 0 000 2h1.22l.305 1.222a.997.997 0 00.01.042l1.358 5.43-.893.892C3.74 11.846 4.632 14 6.414 14H15a1 1 0 000-2H6.414l1-1H14a1 1 0 00.894-.553l3-6A1 1 0 0017 3H6.28l-.31-1.243A1 1 0 005 1H3zM16 16.5a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM6.5 18a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" /></svg>,
@@ -125,7 +130,7 @@ function useMenuItems() {
   // Admin-mode views: hidden from vets who can never open them, marked
   // with a lock until this sign-in unlocks admin mode.
   return items
-    .filter(item=> (item.id!=="expenses"||access.expenses) && (item.id!=="templates"||!access.employee) && (item.id!=="shop"||access.sales||access.stock))
+    .filter(item=> (item.id!=="expenses"||access.expenses) && (item.id!=="templates"||!access.employee) && (item.id!=="shop"||access.sales) && (item.id!=="stock"||access.stock))
     .filter((item) => !ADMIN_VIEWS.has(item.id) || (!!admin?.role && !(admin.branch && item.id==="promo")))
     .map((item) => ({ ...item, locked: ADMIN_VIEWS.has(item.id) && !admin?.unlocked }));
 }
@@ -478,12 +483,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const isAdmin = getClinicInfo()?.groupId === "4";
   const [layout] = useState(readMenuLayout);
   const [expanded, toggle] = useMenuExpanded();
-  const { homeKey } = useDashboardView();
+  const { homeKey, view } = useDashboardView();
+  const pathname = usePathname();
+  const openView = useOpenView();
   const showSide = !isAdmin && layout === "side";
 
   return (
     <div data-clinic-dashboard="" className="flex min-h-screen flex-col bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd]">
-      {!isAdmin && <Alerts />}
       <NavBar
         menu={isAdmin ? null : (
           <TopMenu expanded={expanded} onToggle={toggle} className={showSide ? "md:hidden" : ""} />
@@ -491,7 +497,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       />
       <div className="flex flex-1">
         {showSide && <SideMenu expanded={expanded} onToggle={toggle} />}
-        <main key={homeKey} className="min-w-0 flex-1">{children}</main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {!isAdmin && <Alerts onStock={pathname === "/dashboard" && view === "stock" ? undefined : () => openView("stock")} />}
+          <main key={homeKey} className="min-w-0 flex-1">{children}</main>
+        </div>
       </div>
     </div>
   );

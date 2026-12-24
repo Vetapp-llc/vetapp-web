@@ -138,3 +138,11 @@ export interface Operation {
   vetName: string;
   price: string;
 }
+
+// Warehouse
+type RawProduct = Schemas["internal_handlers.ProductResponse"];
+/** A warehouse product. The purchase price is there only for staff who manage stock. */
+export type StockProduct = Required<Omit<RawProduct, "purchasePrice">> & Pick<RawProduct, "purchasePrice">;
+export type StockCategory = StockProduct["category"];
+export type StockReport = Schemas["internal_handlers.StockReportResponse"];
+export type StockHistoryRow = Schemas["internal_handlers.StockHistoryRow"];

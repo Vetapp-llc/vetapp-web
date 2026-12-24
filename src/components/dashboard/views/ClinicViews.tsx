@@ -1,5 +1,6 @@
 "use client";
-import {UNIT_KEYS,unitLabel} from "../ProcedureFieldInputs";
+import { StockPicker, useQuantityText } from "../StockPicker";
+import { stockErrorText } from "@/lib/utils/stock";
 
 import { TeamPanel, MyProfile } from "./TeamPanel";
 import { useEffect, useState } from "react";
@@ -29,6 +30,7 @@ function monthStart(): string {
 
 function useError() {
   const t = useTranslations("features");
+  const ts = useTranslations("stock");
   const [err, setErr] = useState<string | null>(null);
   const run = async (fn: () => Promise<unknown>) => {
     setErr(null);
@@ -36,17 +38,14 @@ function useError() {
       await fn();
       return true;
     } catch (e) {
-      setErr(e instanceof Error ? e.message : t("error"));
+      setErr(stockErrorText(e, ts, t("error")));
       return false;
     }
   };
   return { err, run, setErr };
 }
 
-/* ─── Shop: stock (საწყობი) and sales (vet/shop.php, shopadd.php, shopadit.php) ─── */
-
-/** At or below this many units a product is flagged for restocking. */
-const LOW_STOCK = 5;
+/* ─── Shop sales (vet/shop.php, shopadd.php, shopadit.php) ─── */
 
 export function ShopView() {
   const register = useRegister();
@@ -56,12 +55,10 @@ export function ShopView() {
   const [from, setFrom] = useState(todayGeorgia());
   const [to, setTo] = useState(todayGeorgia());
   const [page, setPage] = useState(1);
-  // Sales (with the day's takings) and stock are separate permissions.
   const access = usePermissions();
   const { data, isLoading } = useSales(from, to, page, access.sales);
   const { data: products } = useProducts();
   const [editing, setEditing] = useState<Sale | null>(null);
-  const [product, setProduct] = useState<Product | "new" | null>(null);
   const [realizing, setRealizing] = useState(false);
   const { err, run } = useError();
   const refresh = () => {
@@ -72,45 +69,10 @@ export function ShopView() {
   return (
     <div>
       <PageTitle actions={<>
-        {access.stock && <Button variant="secondary" onClick={() => setProduct("new")}>{t("addProduct")}</Button>}
         {access.sales && <Button disabled={!register.data || register.isError || register.data.enabled} onClick={() => setRealizing(true)}>{t("realize")}</Button>}
       </>}>{t("shop")}</PageTitle>
       {register.data?.enabled && <Notice kind="info">{tf("servicesOnly")}</Notice>}
       {err && <Notice>{err}</Notice>}
-
-      <Card className="mb-4">
-        <h2 className="mb-2 text-sm font-bold text-primary-dark">{t("stock")}</h2>
-        {!products ? <p className="text-sm">{t("loading")}</p> : products.length === 0 ? <Empty>{t("noProducts")}</Empty> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="text-left text-[0.625rem] uppercase text-foreground-muted/60">
-                <th className="py-2 pr-3">{t("product")}</th><th className="pr-3 text-right">{t("inStock")}</th><th className="pr-3 text-right">{t("unitPrice")}</th><th />
-              </tr></thead>
-              <tbody>
-                {products.map((p) => {
-                  const low = p.quantity <= LOW_STOCK;
-                  return (
-                    <tr key={p.id} className="border-t border-gray-50">
-                      <td className="py-2 pr-3 font-medium text-primary-dark">{p.name}<small className="block font-normal">{[p.clinicalUnit,p.serial,p.expiry].filter(Boolean).join(" · ")}</small></td>
-                      <td className="whitespace-nowrap pr-3 text-right">
-                        <span className={`font-bold tabular-nums ${low ? "text-red-600" : "text-primary-dark"}`}>{p.quantity}</span>
-                        {low && <span className="ml-2 rounded-md bg-red-50 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-red-600">{t("lowStock")}</span>}
-                      </td>
-                      <td className="whitespace-nowrap pr-3 text-right tabular-nums">{p.unitPrice} {register.data?.enabled ? "₽" : "₾"}</td>
-                      <td className="whitespace-nowrap text-right">
-                        {access.stock && <>
-                          <Button small variant="ghost" onClick={() => setProduct(p)}>{t("edit")}</Button>
-                          <ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/shop/products/${p.id}`); refresh(); })}>{t("delete")}</ConfirmButton>
-                        </>}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
 
       {!access.sales ? null : register.data?.enabled ? <FiscalLedger /> : (
         <>
@@ -164,75 +126,32 @@ export function ShopView() {
         </>
       )}
       {editing && <SaleModal sale={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
-      {product && <ProductModal product={product === "new" ? null : product} onClose={() => setProduct(null)} onSaved={() => { setProduct(null); refresh(); }} />}
       {realizing && <RealizeModal products={products ?? []} onClose={() => setRealizing(false)} onSaved={() => { setRealizing(false); refresh(); }} />}
     </div>
   );
 }
 
-function ProductModal({ product, onClose, onSaved }: { product: Product | null; onClose: () => void; onSaved: () => void }) {
-  const t = useTranslations("features"), c=useTranslations("catalog"),v=useTranslations("visit");
-  const [f, setF] = useState({
-    clinicalUnit:product?.clinicalUnit??"",serial:product?.serial??"",expiry:product?.expiry??"", name: product?.name ?? "", quantity: product ? String(product.quantity) : "", unitPrice: product?.unitPrice ?? "",
-  });
-  const [busy, setBusy] = useState(false);
-  const { err, run } = useError();
-  const valid = (!f.clinicalUnit || f.clinicalUnit.trim()) && f.name.trim() && /^\d{1,7}([.,]\d{1,3})?$/.test(f.quantity.trim()) && MONEY.test(f.unitPrice.trim());
-  const save = async () => {
-    setBusy(true);
-    const body = { clinicalUnit:f.clinicalUnit.trim(),expectedQuantity:product?.quantity,serial:f.serial.trim(),expiry:f.expiry, name: f.name.trim(), quantity: Number(f.quantity.trim().replace(",",".")), unitPrice: f.unitPrice.trim() };
-    const ok = await run(() => apiRequest(product ? "PUT" : "POST", product ? `/shop/products/${product.id}` : "/shop/products", body));
-    setBusy(false);
-    if (ok) onSaved();
-  };
-  return (
-    <Modal open title={product ? t("edit") : t("addProduct")} onClose={onClose}>
-      <div className="space-y-3">
-        {err && <Notice>{err}</Notice>}
-        <Field label={<Req>{t("productName")}</Req>}><input className={inputClass} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="col-span-2">
-            <Field label={t("stockUnit")}>
-              <select className={inputClass} value={f.clinicalUnit && !Object.hasOwn(UNIT_KEYS,f.clinicalUnit) ? "custom" : f.clinicalUnit} onChange={e=>setF({...f,clinicalUnit:e.target.value==="custom"?" ":e.target.value})}>
-                <option value="">{t("retailOnly")}</option>
-                {Object.keys(UNIT_KEYS).map(unit=><option key={unit} value={unit}>{unitLabel(unit,v)}</option>)}
-                <option value="custom">{t("customUnit")}</option>
-              </select>
-            </Field>
-            {f.clinicalUnit && !Object.hasOwn(UNIT_KEYS,f.clinicalUnit) && <input aria-label={t("customUnit")} className={inputClass+" mt-2"} maxLength={80} value={f.clinicalUnit.trimStart()} onChange={e=>setF({...f,clinicalUnit:e.target.value||" "})}/>}
-            <p className="mt-1 text-xs text-foreground-muted">{t("autoStockHint")}</p>
-          </div>
-          <Field label={c("serial")}><input className={inputClass} value={f.serial} onChange={e=>setF({...f,serial:e.target.value})}/></Field>
-          <Field label={c("expiry")}><input type="date" className={inputClass} value={f.expiry} onChange={e=>setF({...f,expiry:e.target.value})}/></Field>
-          <Field label={<Req>{t("quantityInStock")}</Req>}><input className={inputClass} inputMode="decimal" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></Field>
-          <Field label={<Req>{t("unitPrice")}</Req>}><input className={inputClass} inputMode="decimal" value={f.unitPrice} onChange={(e) => setF({ ...f, unitPrice: e.target.value })} /></Field>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>{t("cancel")}</Button>
-          <Button onClick={save} disabled={busy || !valid}>{busy ? t("saving") : t("save")}</Button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
 function RealizeModal({ products, onClose, onSaved }: { products: Product[]; onClose: () => void; onSaved: () => void }) {
   const t = useTranslations("features");
-  const [productId, setProductId] = useState("");
+  const ts = useTranslations("stock");
+  const { amount } = useQuantityText();
+  const [productId, setProductId] = useState(0);
   const [quantity, setQuantity] = useState("1");
   const [date, setDate] = useState(todayGeorgia());
   const [method, setMethod] = useState<"cash" | "card">("cash");
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
+  // One per opened form: saving again after a lost answer must not sell twice.
+  const [attempt] = useState(() => crypto.randomUUID());
   const { err, run } = useError();
-  const product = products.find((p) => String(p.id) === productId);
+  const product = products.find((p) => p.id === productId);
   const qty = /^\d{1,7}$/.test(quantity.trim()) ? Number(quantity.trim()) : 0;
   const tooMany = !!product && qty > product.quantity;
   const total = product ? Math.round(Number(product.unitPrice) * qty * 100) / 100 : 0;
   const valid = !!product && qty >= 1 && !tooMany && /^\d{4}-\d{2}-\d{2}$/.test(date);
   const save = async () => {
     setBusy(true);
-    const ok = await run(() => apiRequest("POST", "/shop/realize", { productId: Number(productId), quantity: qty, date, method, comment: comment.trim() }));
+    const ok = await run(() => apiRequest("POST", "/shop/realize", { productId, quantity: qty, date, method, comment: comment.trim() }, { "Idempotency-Key": attempt }));
     setBusy(false);
     if (ok) onSaved();
   };
@@ -242,16 +161,8 @@ function RealizeModal({ products, onClose, onSaved }: { products: Product[]; onC
         {err && <Notice>{err}</Notice>}
         {products.length === 0 ? <Empty>{t("noProducts")}</Empty> : (
           <>
-            <Field label={<Req>{t("product")}</Req>}>
-              <select className={inputClass} value={productId} onChange={(e) => setProductId(e.target.value)}>
-                <option value="">{t("selectProduct")}</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id} disabled={p.quantity === 0}>
-                    {[p.name,p.serial,p.expiry].filter(Boolean).join(" · ")} — {t("unitsLeft", { count: p.quantity })} · {p.unitPrice} ₾
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <StockPicker label={`${t("product")} *`} products={products} currency="₾" selected={product}
+              onPick={(p) => setProductId(p.id)} onClear={() => setProductId(0)} />
             <div className="grid grid-cols-2 gap-3">
               <Field label={<Req>{t("quantity")}</Req>}>
                 <input className={`${inputClass} ${tooMany ? "border-red-400" : ""}`} inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
@@ -264,7 +175,7 @@ function RealizeModal({ products, onClose, onSaved }: { products: Product[]; onC
               </Field>
               <Field label={t("comment")}><input className={inputClass} value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
             </div>
-            {tooMany && <p className="text-xs text-red-600">{t("notEnoughStock", { count: product!.quantity })}</p>}
+            {tooMany && <p className="text-xs text-red-600">{ts("tooMuch", { quantity: amount(product!.quantity, product!.unit) })}</p>}
             {product && qty > 0 && !tooMany && (
               <div className="flex justify-between rounded-xl bg-primary/5 px-4 py-3 text-sm">
                 <span className="text-foreground-muted/70">{qty} × {product.unitPrice} ₾</span>

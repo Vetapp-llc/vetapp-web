@@ -81,11 +81,12 @@ function presetLabel(preset: string, t: VisitT): string {
 export const UNIT_KEYS: Record<string, string> = {
   "დოზა": "unitDose", "ფლაკონი": "unitVial", "მლ": "unitMl", "აბი": "unitTablet",
   "წვეთი": "unitDrop", "პიპეტი": "unitPipette", "საყელო": "unitCollar",
+  "ცალი": "unitPiece", "ამპულა": "unitAmpoule", "ტუბი": "unitTube",
 };
 
 /** A unit as the reader's language names it; the stored value stays Georgian. */
 export function unitLabel(unit: string, t?: VisitT): string {
-  const key = UNIT_KEYS[unit];
+  const key = unit === "შეფუთვა" ? "unitPack" : UNIT_KEYS[unit];
   return key && t ? t(key) : unit;
 }
 
@@ -124,8 +125,10 @@ const input = "mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 
 const label = "text-[0.625rem] font-semibold uppercase tracking-wider text-foreground-muted/50";
 
 export function ProcedureFieldInputs({
-  form, values, onChange, skip = ["price"], baseDate,
+  form, values, onChange, skip = ["price"], baseDate, unitLocked,
 }: {
+  /** The product comes from the warehouse, which counts it in this unit. */
+  unitLocked?: boolean;
   form: ProcedureForm | undefined;
   values: Record<string, string>;
   onChange: (column: string, value: string) => void;
@@ -252,11 +255,13 @@ export function ProcedureFieldInputs({
                 <select
                   aria-label={t("unit")}
                   value={values.unit ?? ""}
+                  disabled={unitLocked}
                   onChange={(e) => onChange("unit", e.target.value)}
                   className={`${inputBase} w-32 shrink-0`}
                 >
                   <option value="">{t("unit")}</option>
-                  {f.units.map((u) => <option key={u} value={u}>{unitLabel(u, t)}</option>)}
+                  {/* A warehouse product may be counted in the clinic's own unit. */}
+                  {(values.unit && !f.units.includes(values.unit) ? [values.unit, ...f.units] : f.units).map((u) => <option key={u} value={u}>{unitLabel(u, t)}</option>)}
                 </select>
               )}
             </div>

@@ -5,12 +5,16 @@ import { useTranslations } from "next-intl";
 import { apiRequest } from "@/lib/api/request";
 import { useStaff } from "@/lib/hooks/useClinicFeatures";
 import { getStoredSession } from "@/lib/utils/session";
+import { useQuantityText } from "./StockPicker";
 import { Link } from "@/i18n/navigation";
 import { petHref } from "@/lib/utils/routes";
 import { Notice, Button, inputClass } from "@/components/ui/kit";
 const kinds = ["waiting", "booked", "late", "checkout"] as const;
 type Kind = (typeof kinds)[number];
-type Event = { procedureId?: number; key: string; kind: Kind; pet: string; text: string };
+const stockKinds = { stock_low: "alertLow", stock_expiring: "alertExpiring", stock_expired: "alertExpired" } as const;
+type StockKind = keyof typeof stockKinds;
+type Event = { procedureId?: number; key: string; kind: Kind; pet: string; text: string }
+  | { key: string; kind: StockKind; items: { name: string; expiry: string; quantity: number; unit: string }[] };
 type Settings = {
   warehouse?: number;
   rules: { branch?: string; role: string; network: string; allow: boolean }[];
@@ -23,8 +27,11 @@ type Log = {
   started: string;
   minutes: number;
 };
-export function Alerts() {
+/** `onStock` opens the warehouse; without it (already there) its reminders wait. */
+export function Alerts({ onStock }: { onStock?: () => void }) {
   const t = useTranslations("operations"),
+    ts = useTranslations("stock"),
+    { amount } = useQuantityText(),
     id = getStoredSession()?.user.id;
   const [items, set] = useState<Event[]>([]);
   const dismissed = useRef(new Set<string>());
@@ -88,20 +95,36 @@ export function Alerts() {
       audio.current = null;
     };
   }, [id, storageKey]);
+  const dismiss = (key: string) => {
+    dismissed.current.add(key);
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify([...dismissed.current].slice(-500)));
+    } catch { /* In-memory dismissal still works. */ }
+    set(xs => xs.filter(x => x.key !== key));
+  };
+  const stock = onStock ? items.filter((e) => "items" in e) : [];
   return (
-    <aside
-      aria-live="polite"
-      className="fixed top-20 right-3 z-[85] max-h-[65vh] overflow-auto space-y-2 max-w-[90vw]"
-    >
-      {items.map((e) => {
-        const dismiss = () => {
-          dismissed.current.add(e.key);
-          try {
-            sessionStorage.setItem(storageKey, JSON.stringify([...dismissed.current].slice(-500)));
-          } catch { /* In-memory dismissal still works. */ }
-          set(xs => xs.filter(x => x.key !== e.key));
-        };
-        return (
+    <>
+      {/* In the page rather than over it: these can stay up while the vet works. */}
+      {stock.length > 0 && (
+        <div role="status" className="divide-y divide-amber-200/60 border-b border-amber-200 bg-amber-50 text-sm text-amber-950">
+          {stock.map((e) => (
+            <div key={e.key} className="flex items-center gap-3 px-4 py-1.5 sm:px-6">
+              <button type="button" className="min-w-0 flex-1 text-left cursor-pointer hover:underline [overflow-wrap:anywhere]" onClick={() => { dismiss(e.key); onStock?.(); }}>
+                <b>{ts(stockKinds[e.kind])}:</b>{" "}
+                {e.items.slice(0, 5).map((p) => `${p.name} — ${e.kind === "stock_low" ? amount(p.quantity, p.unit) : p.expiry}`).join(" · ")}
+                {e.items.length > 5 && ` · ${ts("alertMore", { count: e.items.length - 5 })}`}
+              </button>
+              <button type="button" aria-label={ts("dismiss")} className="px-2 text-lg leading-none cursor-pointer" onClick={() => dismiss(e.key)}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
+      <aside
+        aria-live="polite"
+        className="fixed top-20 right-3 z-[85] max-h-[65vh] overflow-auto space-y-2 max-w-[90vw]"
+      >
+        {items.map((e) => "items" in e ? null : (
           <div
             key={e.key}
             className="bg-white border-l-4 border-primary p-4 shadow-lg rounded-lg flex gap-4 max-w-sm"
@@ -113,7 +136,7 @@ export function Alerts() {
                   event.preventDefault();
                   return;
                 }
-                dismiss();
+                dismiss(e.key);
               }}
               href={
                 petHref(e.pet) + (e.kind === "checkout"
@@ -123,11 +146,11 @@ export function Alerts() {
             >
               {e.text || t(e.kind)} · #{e.pet}
             </Link>
-            <button onClick={dismiss}>×</button>
+            <button onClick={() => dismiss(e.key)}>×</button>
           </div>
-        );
-      })}
-    </aside>
+        ))}
+      </aside>
+    </>
   );
 }
 export function AlertAction({

@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 export type ViewId =
   | "home" | "reminders" | "expenses" | "help"
   | "stats" | "patients"
-  | "templates" | "shop" | "prices" | "staff" | "appointments" | "promo" | "account";
+  | "templates" | "stock" | "shop" | "prices" | "staff" | "appointments" | "promo" | "account";
 
 interface DashboardViewContextValue {
   view: ViewId;

@@ -2,12 +2,13 @@ import {getStoredSession} from "@/lib/utils/session";
 import {useBranch,branchCatalog} from "./useBranch";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiRequest, qs } from "@/lib/api/request";
-import type { PaginatedResponse } from "@/lib/types/api";
+import type { PaginatedResponse, StockHistoryRow, StockProduct, StockReport } from "@/lib/types/api";
 
 // Hooks for the clinic features added for PHP parity. Shapes mirror the
 // Go handlers' JSON; column names are the legacy `vaccination` columns.
 
-export interface VisitLine { id:number; name:string; quantity:string; unitPrice:string; unit:string; excluded:boolean }
+/** A priced item on a visit: from the price list (id) or the warehouse (productId, id 0). */
+export interface VisitLine { productId?:number; id:number; name:string; quantity:string; unitPrice:string; unit:string; excluded:boolean }
 export interface ProcedureRow {
   visitKey?: string;
   visitStart?: string; visitEnd?: string; jointVet?: string;
@@ -34,6 +35,8 @@ export interface ProcedureRow {
   ownern: string; // owner name
   /** App-only details (vaccination, dehelminization, ectoparasites). */
   expiry?: string; quantity?: string; unit?: string;
+  /** Warehouse products the record took, as they were then. */
+  used?: { productId: number; source: string; name: string; manufacturer: string; quantity: number; unit: string; expiry: string; serial: string }[];
 }
 
 export interface StaffMember { branchIds?:Record<string,number>; permissions?: Record<string, boolean>; employee?: boolean; activeBranch?:string; blockedBranches?:string[]; branches?:string[]; id: number; first_name: string; last_name: string; email: string; phone: string; status: string; role?: "owner" | "admin" }
@@ -43,7 +46,7 @@ export interface Sale {
   /** Set on sales made from stock. */
   productId?: number; quantity?: number;
 }
-export interface Product { clinicalUnit?:string; serial?:string; expiry?:string; id: number; name: string; quantity: number; unitPrice: string }
+export type Product = StockProduct;
 export interface SalesTotals { card: string; cash: string; total: string }
 export interface Appointment {
   duration?:number;
@@ -180,7 +183,22 @@ export function useSales(from: string, to: string, page: number, enabled = true)
 }
 
 export function useProducts() {
-  return useQuery<Product[]>({ queryKey: ["shop-products"], queryFn: () => GET("/shop/products") });
+  const branch=useBranch();
+  return useQuery<Product[]>({ queryKey: ["shop-products", branch], queryFn: () => GET("/shop/products") });
+}
+
+export function useStockReport(from: string, to: string, reason = "") {
+  const branch=useBranch();
+  return useQuery<StockReport>({
+    queryKey: ["shop-products", branch, "report", from, to, reason],
+    queryFn: () => GET(`/shop/products/report${qs({ from, to, reason: reason || undefined })}`),
+    enabled: !!from && !!to && from <= to,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useProductHistory(id: number) {
+  return useQuery<StockHistoryRow[]>({ queryKey: ["shop-products", "history", id], queryFn: () => GET(`/shop/products/${id}/history`), staleTime: 0 });
 }
 
 export function useAppointments(from: string, to: string, petId?: string) {

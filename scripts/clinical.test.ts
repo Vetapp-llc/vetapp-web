@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {addPreset,detailIssue} from "../src/components/dashboard/ProcedureFieldInputs";
 import {rangeArrow} from "../src/components/dashboard/pet/LabTab";
 import {lineTotal,validLine} from "../src/components/dashboard/VisitItems";
-import {batches} from "../src/components/dashboard/StockBatch";
 
 test("follow-up dates preserve calendar boundaries and exact day periods",()=>{
   assert.equal(addPreset("2024-02-29","1y"),"2025-02-28");
@@ -28,11 +27,6 @@ test("medicine quantities and exclusions agree with line totals",()=>{
   assert.equal(detailIssue({quantity:"0.5",unit:item.unit},"2026-01-01"),null);
   assert.equal(detailIssue({expiry:"2026-01-01"},"2026-01-02"),"expiredDrug");
 });
-test("only in-stock exact product matches qualify for a batch",()=>{
- const lot={id:1,name:"A",clinicalUnit:"ML",quantity:1,serial:"001",expiry:"2027-02-01",unitPrice:"3"};
- assert.deepEqual(batches([lot,{...lot,name:"A Plus"},{...lot,quantity:0},{...lot,clinicalUnit:"dose"},{...lot,expiry:"2026-12-17"}]," a ","2026-12-18","ml"),[lot]);
-});
-
 import {labGrid} from "../src/components/dashboard/pet/LabReport";
 test("lab reprints preserve abnormal flags, extra columns and legacy notes",()=>{
   const data=labGrid("Marker | Result | Range | Unit\nA | 22.4 ↑ | 5–16 | x\nB | 3 ↓ | 4–8 | y");

@@ -10,11 +10,13 @@ import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { getStoredSession } from "@/lib/utils/session";
 import { useOwnerDetail } from "@/lib/hooks/useClinicData";
 import { useProcedureForms, type ProcedureForm } from "@/lib/hooks/useProcedureData";
-import {StockBatch,batches} from "../StockBatch";
+import { drugColumns } from "@/lib/utils/drugColumns";
+import { CATEGORY_BY_TP, productByName, parseQuantity, productValues, quantityProblem, stockErrorText, withoutProduct } from "@/lib/utils/stock";
+import { StockPicker, useQuantityText } from "../StockPicker";
 import { useProducts, usePrices, useStaff, useInvalidatePet, type PriceItem, type ProcedureRow } from "@/lib/hooks/useClinicFeatures";
 import { localizeSex, localizeSpeciesValue, speciesEmoji } from "@/lib/utils/localize";
 import { ageParts } from "@/lib/utils/routes";
-import type { PetDetail } from "@/lib/types/api";
+import type { PetDetail, StockProduct } from "@/lib/types/api";
 import { ConfirmButton, Notice, inputClass, labelClass } from "@/components/ui/kit";
 import { ProcedureFieldInputs, detailIssue, fieldLabel, missingFields, quantityText, withDependents } from "../ProcedureFieldInputs";
 import { matchesSpecies } from "../VisitItems";
@@ -37,97 +39,8 @@ import { PhoneLink, pageCard, sectionTitle } from "../pages/PageChrome";
 
 export type ProcedureTabTp = 1 | 11 | 12;
 
-const OTHER = "სხვა";
 const PRICE_RE = /^\d{1,9}(\.\d{1,2})?$/;
 const QTY_RE = /^\d{1,5}([.,]\d{1,3})?$/;
-
-/** The listed spelling of a product typed in any case, or the text as typed. */
-function canonical(drug: string, options: string[]): string {
-  const n = drug.toLowerCase();
-  return options.find((o) => o.toLowerCase() === n) ?? drug;
-}
-
-/** The units that tell which kind of ectoparasite product a typed name is. */
-const ECTO_GROUP_BY_UNIT: Record<string, string> = { "პიპეტი": "წვეთები", "აბი": "აბები", "საყელო": "საყელო", "მლ": "სპრეი" };
-
-interface DrugColumns {
-  /** Columns the product field replaces in the form. */
-  columns: string[];
-  /** Every product the form lists, for the search. */
-  options: string[];
-  /** Row values for a product (clears the other kinds' columns). */
-  write: (drug: string, unit: string, original?: Record<string, string>) => Record<string, string>;
-  /** The product a saved row holds (the first, when an old row has several). */
-  read: (row: Record<string, string>) => string;
-  /** Every product a saved row holds. */
-  all: (row: Record<string, string>) => string[];
-}
-
-/** How a form stores its product, or null when it is a plain field (vaccines, other species). */
-function drugColumns(form: ProcedureForm | undefined): DrugColumns | null {
-  if (!form) return null;
-  if (form.tp === 12) {
-    const deh = form.fields.find((f) => f.column === "deh");
-    if (!deh) return null;
-    const listed = (deh.options ?? []).filter((o) => o !== OTHER);
-    return {
-      columns: ["deh", "vac"],
-      options: listed,
-      write: (typed) => {
-        const drug = canonical(typed, listed);
-        return listed.includes(drug) ? { deh: drug, vac: "" } : { deh: OTHER, vac: drug };
-      },
-      read: (row) => (row.deh === OTHER ? row.vac ?? "" : row.deh || row.vac || ""),
-      all: (row) => [row.deh === OTHER ? row.vac ?? "" : row.deh || row.vac || ""].filter(Boolean),
-    };
-  }
-  if (form.tp === 11) {
-    // Each kind is a list (select) followed by its free-text name.
-    const groups: { group: string; select: string; text: string; options: string[] }[] = [];
-    form.fields.forEach((f, i) => {
-      const next = form.fields[i + 1];
-      if (f.group && f.kind === "select" && next?.group === f.group && next.kind === "text") {
-        groups.push({ group: f.group, select: f.column, text: next.column, options: (f.options ?? []).filter((o) => o !== OTHER) });
-      }
-    });
-    if (!groups.length) return null;
-    const columns = groups.flatMap((g) => [g.select, g.text]);
-    const groupNames = (row: Record<string, string>) => groups
-      .map((g) => (row[g.select] === OTHER ? row[g.text] ?? "" : row[g.select] || row[g.text] || ""))
-      .filter(Boolean);
-    return {
-      columns,
-      options: [...new Set(groups.flatMap((g) => g.options))],
-      write: (typed, unit, original) => {
-        // A legacy row can hold several products. Edit the first in its own
-        // group, without moving it into an occupied group on a unit change.
-        if (original && groupNames(original).length > 1) {
-          const first = groups.find(g => original[g.select] || original[g.text])!;
-          const drug = canonical(typed, first.options);
-          if (drug === groupNames(original)[0]) return { [first.select]: original[first.select], [first.text]: original[first.text] };
-          return first.options.includes(drug)
-            ? { [first.select]: drug, [first.text]: "" }
-            : { [first.select]: OTHER, [first.text]: drug };
-        }
-        const out = Object.fromEntries(columns.map((c) => [c, ""]));
-        const drug = canonical(typed, groups.flatMap((g) => g.options));
-        // The unit decides the kind first: "Bars" is both drops and a collar.
-        const byUnit = groups.find((x) => x.group === ECTO_GROUP_BY_UNIT[unit]);
-        const listed = byUnit?.options.includes(drug) ? byUnit : groups.find((g) => g.options.includes(drug));
-        if (listed) out[listed.select] = drug;
-        else {
-          const g = byUnit ?? groups[0];
-          out[g.select] = OTHER;
-          out[g.text] = drug;
-        }
-        return out;
-      },
-      read: (row) => groupNames(row)[0] ?? "",
-      all: (row) => groupNames(row),
-    };
-  }
-  return null;
-}
 
 /** Ambiguous names and price ranges require explicit pricing. */
 function listPrice(name: string, prices: PriceItem[] | undefined, unit?: string): string {
@@ -157,6 +70,8 @@ interface Draft {
   unitRate?:string;
   priceTouched: boolean;
   drug: string;
+  /** The warehouse product given; saving takes it off the stock. */
+  productId?: number;
   values: Record<string, string>;
 }
 
@@ -188,12 +103,15 @@ export function ProcedureTab({
   const tf = useTranslations("features");
   const tv = useTranslations("visit");
   const fiscalText = useTranslations("fiscal");
+  const ts = useTranslations("stock");
+  const { amount } = useQuantityText();
   const locale = useLocale();
   const me = String(getStoredSession()?.user.id ?? "");
   const { data: forms } = useProcedureForms(species);
   const { data: staff } = useStaff();
   const { data: catalog } = usePrices();
-  const stock=useProducts();
+  const { data: stock, refetch: refetchStock } = useProducts();
+  const inStock = (id: number | undefined) => stock?.find((p) => p.id === id);
   const prices = catalog?.filter(x=>matchesSpecies(x,species)&&(!x.catalog||x.catalog.category==="drug"||x.catalog.category===(tp===1?"vaccine":tp===11?"ecto":"deworm")));
   const presets = catalog?.filter(x=>matchesSpecies(x,species)&&x.catalog?.category===(tp===1?"vaccine":tp===11?"ecto":"deworm"));
   const canCollect = usePermissions().payments;
@@ -227,24 +145,27 @@ export function ProcedureTab({
   const dirty = JSON.stringify(draft) !== savedDraft;
   const paid = saved?.phone === "1";
 
-  /** Price from the price list × amount, unless the vet typed one. */
-  const autoPrice = (d: Draft): Draft => {
-    if (d.priceTouched || paid) return d;
-    const unit = listPrice(productOf(d), prices,d.values.unit);
+  /** Sale price of the warehouse product (or the price list) × amount, unless the vet typed one.
+   *  The same product on a saved record (base) stays at the price it was saved with. */
+  const autoPrice = (d: Draft, base?: Draft | null): Draft => {
+    if (d.priceTouched) return d;
+    const was = base && base.productId === d.productId && productOf(base) === productOf(d) && base.values.unit === d.values.unit ? parseQuantity(base.values.quantity ?? "") : null;
+    const unit = was && PRICE_RE.test(base!.price.trim()) ? String(Number(base!.price) / was) : inStock(d.productId)?.unitPrice ?? listPrice(productOf(d), prices,d.values.unit);
     // Not on the price list: don't keep a price filled for another product.
     if (!unit) return { ...d, price: "" };
     const typed = QTY_RE.test((d.values.quantity ?? "").trim()) ? parseFloat(d.values.quantity.replace(",", ".")) : 0;
     return { ...d, price: String(round2(parseFloat(unit) * (typed > 0 ? typed : 1))) };
   };
+  const withProduct = (d: Draft, p: StockProduct): Draft => ({ ...d, productId: p.id, drug: drugs ? p.name : d.drug, values: productValues(form, p, d.values) });
   const update = (next: Draft) => {
     if(next.unitRate && (productOf(next)!==productOf(draft)||next.values.unit!==draft.values.unit)) next={...next,unitRate:undefined,priceTouched:false,price:""};
-    if(productOf(next)!==productOf(draft)){
-      const rows=batches(stock.data,productOf(next),next.date,next.values.unit);
-      const single=rows.length===1?rows[0]:undefined;
-      next={...next,values:{...next.values,ser:single?.serial??"",expiry:single?.expiry??""}};
+    if(productOf(next)!==productOf(draft) && next.productId===draft.productId){
+      // Another name: it is the warehouse product called that, or none.
+      const named=productByName(stock,productOf(next),next.values.unit);
+      next=named?withProduct(next,named):{...next,productId:undefined,values:{...next.values,ser:"",expiry:""}};
     }
     if(next.unitRate && next.values.quantity!==draft.values.quantity) next.price=quantityPrice(next.unitRate,next.values.quantity);
-    setDraft(autoPrice(next));
+    setDraft(paid ? next : autoPrice(next, baseline));
   };
   const setValue = (col: string, v: string) => update({ ...draft, values: withDependents(form, { ...draft.values, [col]: v }, col) });
 
@@ -261,10 +182,16 @@ export function ProcedureTab({
   for (const f of missing) problems.push(fieldLabel(f, tv));
   if (!draft.vet) problems.push(tf("vet"));
   // A paid record's price is fixed (and may be an old free-text one).
+  const product = inStock(draft.productId);
+  // Units from two deliveries are two rows of the same product.
+  const used = (saved?.used ?? []).filter((u) => u.source === "clinical" && u.productId === draft.productId);
+  const held = used.reduce((sum, u) => sum + u.quantity, 0);
+  const stockIssue = draft.productId && dirty
+    ? quantityProblem(product, draft.values.quantity ?? "", held, draft.date < todayGeorgia()) : null;
   const priceBad = !paid && !PRICE_RE.test(draft.price.trim());
   if (priceBad) problems.push(tf("price"));
   const issue = detailIssue(draft.values, draft.date);
-  const blocked = problems.length > 0 || issue !== null;
+  const blocked = problems.length > 0 || issue !== null || !!stockIssue;
 
   const body = (d: Draft): Record<string, string> => {
     const out: Record<string, string> = {
@@ -276,7 +203,7 @@ export function ProcedureTab({
       out.quantity = (d.values.quantity ?? "").trim().replace(",", ".");
       out.unit = out.quantity ? (d.values.unit ?? "").trim() : "";
     }
-    if (drugs) Object.assign(out, drugs.write(d.drug.trim(), d.values.unit ?? "", baseline?.values));
+    if (drugs) Object.assign(out, drugs.write(d.drug.trim(), d.values.unit ?? "", baseline?.values, inStock(d.productId)?.subtype));
     return out;
   };
 
@@ -287,6 +214,7 @@ export function ProcedureTab({
     return {
       date: r.date, vet: r.vetname || me, price: r.price ?? "", priceTouched: true,
       drug: drugs ? drugs.read(values) : "", values,
+      productId: r.used?.find((u) => u.source === "clinical")?.productId,
     };
   };
 
@@ -303,13 +231,15 @@ export function ProcedureTab({
       else if (!saved || !baseline) {
         const payload: Record<string, unknown> = { uuid: petId, owner: ownerProof || pet.ownerPersonalId || undefined, tp };
         for (const [k, v] of Object.entries(fields)) if (v) payload[k] = v;
+        if (draft.productId) payload.productId = draft.productId;
         row = await apiRequest<ProcedureRow>("POST", "/procedures", payload, { "Idempotency-Key": attempt });
       } else {
         // Only what changed: an untouched vet who has since left the clinic,
         // or a second product on an old ectoparasite row, stays as it is.
         const before = body(baseline);
-        const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => v !== (before[k] ?? "")));
+        const changed: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([k, v]) => v !== (before[k] ?? "")));
         if ("quantity" in changed || "unit" in changed) Object.assign(changed, { quantity: fields.quantity, unit: fields.unit });
+        if (draft.productId !== baseline.productId) Object.assign(changed, { productId: draft.productId ?? 0, quantity: fields.quantity, unit: fields.unit });
         if (paid) delete changed.price;
         row = Object.keys(changed).length
           ? await apiRequest<ProcedureRow>("PUT", `/procedures/${saved.id}`, changed)
@@ -327,7 +257,9 @@ export function ProcedureTab({
       if (finish) await apiRequest("POST", `/procedures/${row.id}/finish`);
       return true;
     } catch (e) {
-      setErr(e instanceof Error ? e.message : tf("error"));
+      setErr(stockErrorText(e, ts, tf("error")));
+      // Someone else may have used the product meanwhile: show what is left.
+      void refetchStock();
       return false;
     } finally {
       setBusy(false);
@@ -396,7 +328,10 @@ export function ProcedureTab({
   /** Open a saved record of this kind in the form. */
   const openRecord = (r: ProcedureRow) => {
     if (!mayDiscard()) return;
-    const d = draftFromRow(r);
+    const opened = draftFromRow(r);
+    // A price that still is the listed one keeps following the amount.
+    const listed = autoPrice({ ...opened, priceTouched: false }).price;
+    const d = { ...opened, priceTouched: !listed || Number(listed) !== Number(opened.price) };
     setSaved(r);
     setDraft(d);
     setSavedDraft(JSON.stringify(d));
@@ -419,9 +354,9 @@ export function ProcedureTab({
     [t("microchip"), pet.chip || ""],
   ];
   const vets = staff ?? [];
-  const productList = [...new Set([...(drugs?.options??[]),...(prices??[]).map(x=>x.name),...(stock.data??[]).filter(x=>x.quantity>0).map(x=>x.name)])];
+  const productList = [...new Set([...(drugs?.options??[]),...(prices??[]).map(x=>x.name),...(stock??[]).filter(x=>x.quantity>0&&x.category===CATEGORY_BY_TP[tp]).map(x=>x.name)])];
   const listId = `products-${tp}`;
-  const unitPrice = listPrice(productOf(draft), prices,draft.values.unit);
+  const unitPrice = product?.unitPrice ?? listPrice(productOf(draft), prices,draft.values.unit);
   // An old record with several products: the field edits the first, the rest stay.
   const otherProducts = drugs && baseline ? drugs.all(baseline.values).slice(1) : [];
 
@@ -505,16 +440,25 @@ export function ProcedureTab({
                 const m=item?.catalog;
                 if(!item||!m)return;
                 const product = m.product || item.name;
+                const named=productByName(stock,product,m.unit);
                 const subtype = form?.fields.find(f => f.column === "vac")?.options?.includes(m.subtype ?? "") ? m.subtype : "";
-                const lots=batches(stock.data,product,draft.date,m.unit);
-                const lot=lots.length===1?lots[0]:undefined;
                 const qty=presetQuantity(m.perKg,pet.weight,m.quantity);
                 setErr(m.perKg && !qty ? tv("checkWeight") : null);
-                setDraft({...draft,drug:drugs ? product : "",unitRate:tp!==1&&m.unit&&PRICE_RE.test(item.price)?item.price:undefined,price:tp!==1&&m.unit?quantityPrice(item.price,qty):PRICE_RE.test(item.price)?item.price:"",priceTouched:true,
+                const values={...draft.values,...(species==="other"?{vac:product}:tp===1?{vac:subtype??"",vacn:product}:{}),unit:m.unit??"",quantity:qty,ser:m.serial??"",expiry:m.expiry??""};
+                setDraft({...draft,productId:named?.id,drug:drugs ? named?.name??product : "",unitRate:tp!==1&&m.unit&&PRICE_RE.test(item.price)?item.price:undefined,price:tp!==1&&m.unit?quantityPrice(item.price,qty):PRICE_RE.test(item.price)?item.price:"",priceTouched:true,
                   vet:m.vets?.length&&!m.vets.includes(Number(draft.vet))?(m.vets.length===1?String(m.vets[0]):""):draft.vet,
-                  values:{...draft.values,...(species==="other"?{vac:product}:tp===1?{vac:subtype??"",vacn:product}:{}),unit:m.unit??"",quantity:qty,ser:lot?.serial??(lots.length?"":m.serial??""),expiry:lot?.expiry??(lots.length?"":m.expiry??"")}});
+                  values:named?productValues(form,named,values):values});
               }} disabled={!!saved}><option value="" disabled>+ {title}</option>{presets.map(x=><option key={x.id} value={x.id}>{x.name} · {x.price} {currency}</option>)}</select>}
-              {drugs && (
+              <StockPicker
+                products={stock} category={CATEGORY_BY_TP[tp]} currency={currency} disabled={busy}
+                label={ts("fromStock")} hint={ts("fromStockHint")}
+                selected={draft.productId ? product ?? used[0] : undefined}
+                onPick={(p) => update(withProduct(draft, p))}
+                onClear={() => update({ ...draft, productId: undefined, drug: "", values: withoutProduct(form, draft.values) })}
+                status={stockIssue ? <span role="alert" className="text-red-700">{ts(stockIssue)}</span>
+                  : draft.productId && ts(saved && !dirty ? "writtenOff" : "autoWriteOff", { quantity: amount(parseQuantity(draft.values.quantity ?? "") ?? 0, draft.values.unit ?? "") })}
+              />
+              {drugs && !draft.productId && (
                 <label className="block">
                   <span className={labelClass}>{tv("product")} *</span>
                   <input
@@ -532,13 +476,13 @@ export function ProcedureTab({
                   )}
                 </label>
               )}
-              <StockBatch day={draft.date} unit={draft.values.unit} products={stock.data} name={productOf(draft)} apply={(ser,expiry)=>update({...draft,values:{...draft.values,ser,expiry}})}/>
               <ProcedureFieldInputs
                 form={shownForm}
                 values={draft.values}
                 onChange={setValue}
                 skip={["price"]}
                 baseDate={draft.date}
+                unitLocked={!!draft.productId}
               />
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block">
@@ -553,7 +497,7 @@ export function ProcedureTab({
                 </label>
                 {unitPrice && !paid && (
                   <p className="self-end pb-2 text-xs text-foreground-muted">
-                    {t("fromPriceList", { price: `${unitPrice} ${currency}` })}
+                    {product ? `${ts("sale")}: ${unitPrice} ${currency}` : t("fromPriceList", { price: `${unitPrice} ${currency}` })}
                     {draft.priceTouched && (
                       <button type="button" className="ml-2 font-semibold text-primary hover:underline cursor-pointer"
                         onClick={() => update({ ...draft, unitRate: undefined, priceTouched: false })}>
@@ -573,9 +517,7 @@ export function ProcedureTab({
         <div className="sticky bottom-3 z-20 rounded-xl border border-gray-100 bg-white/95 shadow-[0_8px_24px_rgba(15,23,42,0.10)] backdrop-blur">
         {shown && blocked && (
           <p role="alert" className="border-b border-red-100 px-3 py-1.5 text-xs font-semibold text-red-600">
-            {problems.length > 0 && `${t("fillRequired")}: ${problems.join(", ")}`}
-            {problems.length > 0 && issue && " · "}
-            {issue && tv(issue)}
+            {[problems.length > 0 && `${t("fillRequired")}: ${problems.join(", ")}`, issue && tv(issue), stockIssue && ts(stockIssue)].filter(Boolean).join(" · ")}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 p-2 max-sm:[&>button]:flex-auto max-sm:[&>button]:px-3 max-sm:[&>button]:text-xs">

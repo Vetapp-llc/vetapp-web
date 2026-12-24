@@ -12,8 +12,10 @@ import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { localizeProcedureType } from "@/lib/utils/localize";
 import { useProcedureForms, type ProcedureForm } from "@/lib/hooks/useProcedureData";
 import {
-  usePetFiles, usePetProcedures, useUnpaidProcedures, useProcedureFiles, usePermissions,useStaff, useInvalidatePet, type ProcedureRow,
+  usePetFiles, usePetProcedures, useUnpaidProcedures, useProcedureFiles, usePermissions,useProducts,useStaff, useInvalidatePet, type ProcedureRow,
 } from "@/lib/hooks/useClinicFeatures";
+import { CATEGORY_BY_TP, productByName, productName as namedProduct, productValues, stockErrorText, withoutProduct } from "@/lib/utils/stock";
+import { StockPicker, useQuantityText } from "../StockPicker";
 import { FiscalCheckout, FiscalSlip, useRegister } from "../FiscalCheckout";
 import { Pagination } from "../Pagination";
 import { Button, ConfirmButton, Empty, Field, Modal, Notice, PaidBadge, inputClass } from "@/components/ui/kit";
@@ -271,6 +273,25 @@ export function PetRecords({ petId, species, focus, filter, neuteringLabel, onOp
   );
 }
 
+/** What the record took from the warehouse, as it was on the day. */
+function UsedProducts({ record: r }: { record: ProcedureRow }) {
+  const t = useTranslations("stock");
+  const { amount } = useQuantityText();
+  if (!r.used?.length) return null;
+  return (
+    <div className="rounded-lg bg-primary/[0.04] px-3 py-2">
+      <p className="text-xs font-bold text-primary-dark">{t("usedProducts")}</p>
+      <ul className="mt-1 space-y-0.5">
+        {r.used.map((u, i) => (
+          <li key={i} className="text-primary-dark">
+            <b>{u.name}</b> · {[u.manufacturer, amount(u.quantity, u.unit), u.expiry && t("until", { date: u.expiry }), u.serial].filter(Boolean).join(" · ")}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function RecordItem({
   currency, record: r, clinician, joint, title, focused, initiallyOpen, petId, form, vetName, hidden, onEdit, onDelete,
 }: {
@@ -349,6 +370,7 @@ function RecordItem({
               ))}
             </dl>
           ) : null}
+          <UsedProducts record={r} />
           {r.lines?.map((x,i)=><p key={i} className={x.excluded?"text-slate-500 line-through":""}>{x.name} · {x.quantity} {x.unit} × {x.unitPrice} {currency}</p>)}
           {r.name && <p className="text-xs text-foreground-muted/50">{t("editLog")}: {r.name}</p>}
           {r.tp === 116 && r.coment && <>
@@ -498,10 +520,25 @@ function EditRecordModal({
 }) {
   const t = useTranslations("features");
   const tv = useTranslations("visit");
+  const ts = useTranslations("stock");
   const [values, setValues] = useState<Record<string, string>>(() => recordValues(record));
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const paid = record.phone === "1";
+  const currency = useRegister(record.uuid).data?.enabled ? "₽" : "₾";
+  const { data: stock } = useProducts();
+  const used = record.used?.find((u) => u.source === "clinical");
+  const [productId, setProductId] = useState(used?.productId);
+  const pickable = !!CATEGORY_BY_TP[record.tp] && !!(stock?.length || used);
+  const change = (next: Record<string, string>) => {
+    if (productId && namedProduct(form, next) !== namedProduct(form, values)) {
+      // Another name: it is the warehouse product called that, or none.
+      const named = productByName(stock, namedProduct(form, next));
+      setProductId(named?.id);
+      next = named ? productValues(form, named, next) : { ...next, ser: "", expiry: "" };
+    }
+    setValues(next);
+  };
   // The visit's notes are edited for the whole day (DayNotesModal).
   const hidden = ["price", "chip", ...VISIT_NOTES.map((n) => n.column)];
   // A required field left empty on an old record does not block editing
@@ -525,7 +562,7 @@ function EditRecordModal({
   const save = async () => {
     setSaving(true);
     setErr(null);
-    const body: Record<string, string> = {};
+    const body: Record<string, string | number> = {};
     for (const c of editable) if ((values[c] ?? "") !== ((record as unknown as Record<string, string>)[c] ?? "")) body[c] = values[c] ?? "";
     // Amount and unit are saved together, or the stored unit would be
     // left without its amount.
@@ -533,11 +570,12 @@ function EditRecordModal({
       body.quantity = values.quantity ?? "";
       body.unit = values.unit ?? "";
     }
+    if (productId !== used?.productId) Object.assign(body, { productId: productId ?? 0, quantity: values.quantity ?? "", unit: values.unit ?? "" });
     try {
       if (Object.keys(body).length > 0) await apiRequest("PUT", `/procedures/${record.id}`, body);
       onSaved();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : t("error"));
+      setErr(stockErrorText(e, ts, t("error")));
     } finally {
       setSaving(false);
     }
@@ -562,12 +600,19 @@ function EditRecordModal({
           </Field>
         </div>
         {paid && <p className="text-xs text-foreground-muted/60">{t("paidLocked")}</p>}
+        {pickable && (
+          <StockPicker products={stock} category={CATEGORY_BY_TP[record.tp]} currency={currency} disabled={saving} label={ts("fromStock")}
+            selected={productId ? stock?.find((p) => p.id === productId) ?? used : undefined}
+            onPick={(p) => { setProductId(p.id); setValues(productValues(form, p, values)); }}
+            onClear={() => { setProductId(undefined); setValues(withoutProduct(form, values)); }} />
+        )}
         <ProcedureFieldInputs
           form={form}
           values={values}
-          onChange={(col, v) => setValues(withDependents(form, { ...values, [col]: v }, col))}
+          onChange={(col, v) => change(withDependents(form, { ...values, [col]: v }, col))}
           skip={hidden}
           baseDate={values.date}
+          unitLocked={!!productId}
         />
         {missing.length > 0 && <p className="text-xs text-red-600">{tv("requiredMissing")}</p>}
         {issue && issue !== "expiredDrug" && <p className="text-xs text-red-600">{tv(issue)}</p>}

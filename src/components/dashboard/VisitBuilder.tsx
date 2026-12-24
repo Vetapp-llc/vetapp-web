@@ -1,5 +1,8 @@
 "use client";
-import {StockBatch,batches} from "./StockBatch";
+import { StockPicker, useQuantityText } from "./StockPicker";
+import { CATEGORY_BY_TP, parseQuantity, productByName, productName, productValues, quantityProblem, stockErrorText, withoutProduct } from "@/lib/utils/stock";
+import { drugColumns } from "@/lib/utils/drugColumns";
+import type { StockProduct } from "@/lib/types/api";
 import {useProducts} from "@/lib/hooks/useClinicFeatures";
 import { presetQuantity, quantityPrice } from "@/lib/utils/visitQuantity";
 
@@ -32,6 +35,10 @@ import { ProcedureFieldInputs, detailIssue, missingFields as missingFor, withDep
 
 interface ProcedureEntry {
   unitRate?: string;
+  /** The warehouse product given; saving takes it off the stock. */
+  productId?: number;
+  /** The price was typed or came from a chosen price-list item: a product does not replace it. */
+  priceSet?: boolean;
   clientId: string;
   tp: number;
   tpname: string;
@@ -159,6 +166,7 @@ function buildProcBody(proc: ProcedureEntry, visit: VisitData): Record<string, u
   // The visit's notes go on every procedure of the visit.
   if (visit.anam.trim()) body.anam = visit.anam.trim();
   if (visit.diagn.trim()) body.diagn = visit.diagn.trim();
+  if (proc.productId) body.productId = proc.productId;
   if (visit.koment.trim()) body.koment = visit.koment.trim();
   return body;
 }
@@ -277,12 +285,14 @@ export function VisitBuilder({
   const tf = useTranslations("fiscal");
   const page = useTranslations("pages");
   const canCollect = usePermissions().payments;
+  const ts = useTranslations("stock");
   const register = useRegister(petId);
   const fiscal = register.data?.enabled;
   const currency = fiscal ? "₽" : "₾";
+  const { amount } = useQuantityText();
   const locale = useLocale();
   const queryClient = useQueryClient();
-  const stock = useProducts();
+  const { data: stock } = useProducts();
 
   const { data: forms, isLoading: formsLoading } = useProcedureForms(speciesKey(species));
   const { data: catalog, isLoading: pricesLoading } = useClinicPrices();
@@ -412,9 +422,21 @@ export function VisitBuilder({
       ...prev,
       procedures: prev.procedures.map((p) =>
         p.clientId === clientId
-          ? { ...p, ...(p.unitRate && column==="quantity"?{price:quantityPrice(p.unitRate,value)}:p.unitRate && ["unit","vac","deh","vac1","vac2","vac3","vac4","vac5","vac6","vac7","vac8","vac9"].includes(column)?{unitRate:undefined,price:""}:{}), values: withDependents(formByTp.get(p.tp), { ...p.values, [column]: value }, column) }
+          ? followName(formByTp.get(p.tp), p, { ...p, ...(p.unitRate && column==="quantity"?{price:quantityPrice(p.unitRate,value)}:p.unitRate && ["unit","vac","deh","vac1","vac2","vac3","vac4","vac5","vac6","vac7","vac8","vac9"].includes(column)?{unitRate:undefined,price:""}:{}), values: withDependents(formByTp.get(p.tp), { ...p.values, [column]: value }, column) }, stock)
           : p,
       ),
+    }));
+  }, [formByTp, stock]);
+
+  const setProduct = useCallback((clientId: string, product: StockProduct | null) => {
+    setVisitData((prev) => ({
+      ...prev,
+      procedures: prev.procedures.map((p) => {
+        if (p.clientId !== clientId) return p;
+        const form = formByTp.get(p.tp);
+        if (product) return withProduct(form, p, product);
+        return { ...p, productId: undefined, values: withoutProduct(form, p.values), ...(p.unitRate ? { unitRate: undefined, price: "" } : {}) };
+      }),
     }));
   }, [formByTp]);
 
@@ -444,9 +466,6 @@ export function VisitBuilder({
       const values:Record<string,string>=tp===107||tp===116?{vac:x.name}:{ser:m?.serial??"",expiry:m?.expiry??"",quantity:presetQuantity(m?.perKg,weight,m?.quantity),unit:m?.unit??""};
       if ([1,11,12].includes(tp)) {
         const product = m?.product || x.name;
-        const lots=batches(stock.data,product,visitData.date,m?.unit);
-        if(lots.length===1){values.ser=lots[0].serial||"";values.expiry=lots[0].expiry||""}
-        else if(lots.length>1){values.ser="";values.expiry=""}
         if (speciesKey(species) === "other") values.vac = product;
         else if (tp === 1) {
           const types = formByTp.get(tp)?.fields.find(f => f.column === "vac")?.options;
@@ -457,12 +476,39 @@ export function VisitBuilder({
           values.vac = product;
         }
       }
-      return {clientId:genId(),tp,tpname:formByTp.get(tp)?.name??x.name,unitRate:(tp===11||tp===12)&&m?.unit&&PRICE_RE.test(x.price)?x.price:undefined,price:(tp===11||tp===12)&&m?.unit?quantityPrice(x.price,values.quantity):x.price,values};
+      const named = [1,11,12].includes(tp) ? productByName(stock, m?.product || x.name, m?.unit) : undefined;
+      if (named) Object.assign(values, productValues(formByTp.get(tp), named, values));
+      return {clientId:genId(),tp,productId:named?.id,priceSet:true,tpname:formByTp.get(tp)?.name??x.name,unitRate:(tp===11||tp===12)&&m?.unit&&PRICE_RE.test(x.price)?x.price:undefined,price:(tp===11||tp===12)&&m?.unit?quantityPrice(x.price,values.quantity):x.price,values};
     });
     const extra=goods.map(x=>({id:x.id,name:x.name,quantity:x.catalog?.quantity||"1",unitPrice:x.price,unit:x.catalog?.unit||"",excluded:false}));
     setVisitData(p=>({...p,procedures:[...p.procedures,...additions],lines:[...p.lines??[],...extra]}));
     if(additions.length)setExpandedCardId(additions[0].clientId);
   };
+  // Another of the same product adds to its line. A line whose product has
+  // changed in the warehouse since is brought up to date instead, unless it
+  // is already saved: that one keeps its price and the new units get their own.
+  const addProduct = (p: StockProduct) => setVisitData((v) => {
+    const current = (x: VisitLine) => x.name === p.name && x.unit === p.unit && Number(x.unitPrice) === Number(p.unitPrice);
+    const stale = (x: VisitLine) => x.productId === p.id && !current(x) && !v.savedLines?.some((s) => s.productId === p.id && s.name === x.name && s.unitPrice === x.unitPrice);
+    if (v.lines?.some(stale)) return { ...v, lines: v.lines.map((x) => (stale(x) ? { ...x, name: p.name, unit: p.unit, unitPrice: p.unitPrice } : x)) };
+    const at = v.lines?.findIndex((x) => x.productId === p.id && !x.excluded && current(x)) ?? -1;
+    const more = (x: VisitLine) => ({ ...x, quantity: String(Math.round(((parseQuantity(x.quantity) ?? 0) + 1) * 1000) / 1000) });
+    return { ...v, lines: at >= 0
+      ? v.lines!.map((x, i) => (i === at ? more(x) : x))
+      : [...v.lines ?? [], { id: 0, productId: p.id, name: p.name, quantity: "1", unitPrice: p.unitPrice, unit: p.unit, excluded: false }] };
+  });
+  // What this visit will still take from the warehouse, per product.
+  const shortages = useMemo(() => {
+    const needed = new Map<number, number>();
+    const need = (id: number | undefined, quantity: string, sign = 1) => {
+      if (id) needed.set(id, (needed.get(id) ?? 0) + sign * (parseQuantity(quantity) ?? 0));
+    };
+    for (const p of visitData.procedures) if (!p.serverId) need(p.productId, p.values.quantity ?? "");
+    for (const x of visitData.lines ?? []) need(x.productId, x.quantity);
+    for (const x of visitData.savedLines ?? []) need(x.productId, x.quantity, -1);
+    if (visitData.date < todayGeorgia()) return [];
+    return (stock ?? []).filter((p) => Math.round((needed.get(p.id) ?? 0) * 1000) > Math.round(p.quantity * 1000));
+  }, [visitData.procedures, visitData.lines, visitData.savedLines, visitData.date, stock]);
   const subtotal = useMemo(
     () => round2(lineSum + visitData.procedures.reduce((sum, p) => sum + parsePrice(p.price), 0)),
     [visitData.procedures,lineSum],
@@ -485,7 +531,8 @@ export function VisitBuilder({
 
   const invalid = useMemo(
     () => visitData.procedures.some(
-      (p) => missingFields(p, formByTp.get(p.tp)).length > 0 || priceProblem(p.price) !== null || detailIssue(p.values, visitData.date) !== null,
+      (p) => missingFields(p, formByTp.get(p.tp)).length > 0 || priceProblem(p.price) !== null || detailIssue(p.values, visitData.date) !== null
+        || (!!p.productId && !p.serverId && !parseQuantity(p.values.quantity ?? "")),
     ),
     [visitData.procedures, formByTp, visitData.date],
   );
@@ -493,11 +540,11 @@ export function VisitBuilder({
     () => !pricesLoading && visitData.procedures.some((p) => priceProblem(p.price) === "missing"),
     [visitData.procedures, pricesLoading],
   );
-  const weightMissing=visitData.procedures.some(p=>!!p.unitRate&&!p.values.quantity);
+  const weightMissing=visitData.procedures.some(p=>!!p.unitRate&&!p.productId&&!p.values.quantity);
   const invalidInterval = !!(visitData.visitStart || visitData.visitEnd) &&
     (!visitData.visitStart || !visitData.visitEnd || visitData.visitStart >= visitData.visitEnd);
   const primaryVet = visitData.vetId || String(getStoredSession()?.user.id);
-  const canProceedToPayment = !weightMissing && !invalidInterval && lines.every(validLine) && visitData.procedures.length > 0 && !invalid && !pricesLoading && !!visitData.date;
+  const canProceedToPayment = !shortages.length && !weightMissing && !invalidInterval && lines.every(validLine) && visitData.procedures.length > 0 && !invalid && !pricesLoading && !!visitData.date;
 
   /* ─── Submission ─── */
 
@@ -519,8 +566,9 @@ export function VisitBuilder({
         queryClient.invalidateQueries({queryKey:["shop-products"]});
         queryClient.invalidateQueries({queryKey:["pet-procedures",petId]});
       }catch(e){
-        setPaymentError(e instanceof Error?e.message:t("paymentFailed"));
+        setPaymentError(stockErrorText(e,ts,t("paymentFailed")));
         setSubmitting(false); setStep("build");
+        queryClient.invalidateQueries({queryKey:["shop-products"]});
         queryClient.invalidateQueries({queryKey:["clinic-prices"]});
         return;
       }
@@ -545,7 +593,8 @@ export function VisitBuilder({
       } catch (err) {
         failed++;
         queryClient.invalidateQueries({queryKey:["clinic-prices"]});
-        updateProcedure(proc.clientId, { error: err instanceof Error ? err.message : "error" });
+        queryClient.invalidateQueries({queryKey:["shop-products"]});
+        updateProcedure(proc.clientId, { error: stockErrorText(err, ts, "error") });
         if (proc === visitData.procedures[0] && lines.length) break;
       }
     }
@@ -585,7 +634,7 @@ export function VisitBuilder({
           date: visitData.date,
           clinicName: getStoredSession()?.clinic?.companyName ?? "",
           procedures: [...visitData.procedures.map((p) => ({
-            name: localizeProcedureType(p.tpname, locale) + (p.values.vac ? ` — ${p.values.vac}` : ""),
+            name: localizeProcedureType(p.tpname, locale) + (productOf(p, formByTp) ? ` — ${productOf(p, formByTp)}` : ""),
             price: parsePrice(p.price),
           })), ...lines.filter(x=>!x.excluded).map(x=>({name:x.name+" × "+x.quantity,price:lineTotal(x)}))],
           subtotal,
@@ -809,7 +858,8 @@ export function VisitBuilder({
                       date={visitData.date}
                       expanded={expandedCardId === proc.clientId}
                       onToggle={() => setExpandedCardId(expandedCardId === proc.clientId ? null : proc.clientId)}
-                      onPrice={(price) => updateProcedure(proc.clientId, { price, unitRate: undefined })}
+                      onPrice={(price) => updateProcedure(proc.clientId, { price, unitRate: undefined, priceSet: !!price.trim() })}
+                      onProduct={(p) => setProduct(proc.clientId, p)}
                       onValue={(col, v) => setValue(proc.clientId, col, v)}
                       onRemove={() => removeProcedure(proc.clientId)}
                       locale={locale}
@@ -832,7 +882,7 @@ export function VisitBuilder({
           <section className={card}>
             {weightMissing && <p role="alert" className="mb-2 text-sm text-red-700">{t("checkWeight")}</p>}
             <VisitItems species={speciesKey(species)} prices={prices??[]} currency={currency} disabled={submitting}
-              lines={lines} add={addItems} change={next=>setVisitData(p=>({...p,lines:next}))}/>
+              stock={stock} addProduct={addProduct} lines={lines} add={addItems} change={next=>setVisitData(p=>({...p,lines:next}))}/>
           </section>
           {/* Totals and next step */}
           <div className="sticky bottom-4 z-30">
@@ -845,6 +895,7 @@ export function VisitBuilder({
                 <p className="text-[11px] text-foreground-muted">{t("total")}</p>
                 <p className="text-xl font-bold text-primary-dark">{pricesLoading ? "…" : `${subtotal} ${currency}`}</p>
               </div>
+              {shortages.map((p) => <p key={p.id} role="alert" className="text-xs font-semibold text-red-600">{p.name}: {ts("tooMuch", { quantity: amount(p.quantity, p.unit) })}</p>)}
               {invalid && <p className="text-xs text-red-600">{priceMissing ? t("priceMissing") : t("requiredMissing")}</p>}
               {register.isError && <span role="alert" className="text-xs text-red-700">{tf("unavailable")}</span>}
               {errorCount > 0 && <span role="alert" className="text-sm text-red-700">{t("partialError", { success: savedCount, total: visitData.procedures.length })}</span>}
@@ -909,7 +960,7 @@ export function VisitBuilder({
                   <span className="text-sm text-primary-dark">
                     {proc.serverId ? <span className="mr-1 text-emerald-600">✓</span> : null}
                     {localizeProcedureType(proc.tpname, locale)}
-                    {proc.values.vac ? <span className="ml-1 text-foreground-muted/60">— {proc.values.vac}</span> : null}
+                    {productOf(proc, formByTp) ? <span className="ml-1 text-foreground-muted/60">— {productOf(proc, formByTp)}</span> : null}
                   </span>
                   <span className="text-sm font-semibold tabular-nums text-primary-dark">{parsePrice(proc.price)} ₾</span>
                 </li>
@@ -950,6 +1001,29 @@ export function VisitBuilder({
   );
 }
 
+/** What the card is about: the drug given, or the name typed for other procedures. */
+function productOf(p: ProcedureEntry, forms: Map<number, ProcedureForm>): string {
+  return (CATEGORY_BY_TP[p.tp] ? productName(forms.get(p.tp), p.values) : p.values.vac) ?? "";
+}
+
+/** The card with this warehouse product: its details, and its sale price unless one was set. */
+function withProduct(form: ProcedureForm | undefined, proc: ProcedureEntry, p: StockProduct): ProcedureEntry {
+  const values = productValues(form, p, proc.values);
+  return {
+    ...proc, productId: p.id, values, error: undefined,
+    ...(proc.priceSet ? {} : { unitRate: p.unitPrice, price: quantityPrice(p.unitPrice, values.quantity) }),
+  };
+}
+
+/** Typing another product name lets go of the warehouse product, or picks the one called that. */
+function followName(form: ProcedureForm | undefined, was: ProcedureEntry, now: ProcedureEntry, stock: StockProduct[] | undefined): ProcedureEntry {
+  if (!CATEGORY_BY_TP[was.tp] || productName(form, was.values) === productName(form, now.values)) return now;
+  const named = productByName(stock, productName(form, now.values), now.values.unit);
+  if (named) return withProduct(form, now, named);
+  if (!was.productId) return now;
+  return { ...now, productId: undefined, values: { ...now.values, ser: "", expiry: "" }, ...(was.priceSet ? {} : { unitRate: undefined, price: "" }) };
+}
+
 /* ─── ProcedureCard ─── */
 
 type VisitT = ReturnType<typeof useTranslations<"visit">>;
@@ -964,24 +1038,31 @@ interface ProcedureCardProps {
   onToggle: () => void;
   onPrice: (price: string) => void;
   onValue: (column: string, value: string) => void;
+  onProduct: (product: StockProduct | null) => void;
   onRemove: () => void;
   locale: string;
   t: VisitT;
   pricesLoading: boolean;
 }
 
-function ProcedureCard({ currency, proc, form, date, expanded, onToggle, onPrice, onValue, onRemove, locale, t, pricesLoading }: ProcedureCardProps) {
+function ProcedureCard({ currency, proc, form, date, expanded, onToggle, onPrice, onValue, onProduct, onRemove, locale, t, pricesLoading }: ProcedureCardProps) {
   // Already saved: this page no longer changes it (edit it from the history).
   const locked = !!proc.serverId;
   const missing = missingFields(proc, form);
+  const name = CATEGORY_BY_TP[proc.tp] ? productName(form, proc.values) : proc.values.vac;
   const issue = detailIssue(proc.values, date);
-  const stock = useProducts();
-  const v=proc.values;
-  const product = proc.tp===1 ? v.vacn || (form?.fields.some(f=>f.column==="vacn")?"":v.vac) : proc.tp===12 ? (v.deh && v.deh!=="სხვა"?v.deh:v.vac) : proc.tp===11 ? [v.vac,v.vac1,v.vac2,v.vac3,v.vac4,v.vac5,v.vac6,v.vac7].find(x=>x&&x!=="სხვა") : "";
+  const ts = useTranslations("stock");
+  const { amount } = useQuantityText();
+  const { data: stock } = useProducts();
+  const category = CATEGORY_BY_TP[proc.tp];
+  const product = stock?.find((p) => p.id === proc.productId);
+  // The picked product already says which kind it is: no need for the empty lists.
+  const named = product ? drugColumns(form)?.columns ?? [] : [];
+  const problem = proc.productId && !locked ? quantityProblem(product, proc.values.quantity ?? "", 0, date < todayGeorgia()) : null;
   // While the price list loads it may still fill the field: don't flag it yet.
   const badPrice = !pricesLoading && priceProblem(proc.price) !== null;
   return (
-    <div className={missing.length || badPrice || issue ? "bg-red-50/40" : "bg-white"}>
+    <div className={missing.length || badPrice || issue || problem || proc.error ? "bg-red-50/40" : "bg-white"}>
       <div className="grid grid-cols-[1fr_auto_2.5rem] items-center gap-3 px-4 py-3 sm:grid-cols-[1fr_9rem_2.5rem]">
         <button onClick={onToggle} aria-expanded={expanded} className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer">
           <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors ${expanded ? "bg-primary text-white" : "bg-gray-100 text-foreground-muted"}`}>
@@ -991,14 +1072,15 @@ function ProcedureCard({ currency, proc, form, date, expanded, onToggle, onPrice
           </span>
           <span className="min-w-0">
             <span className="block truncate text-sm font-semibold text-primary-dark">{localizeProcedureType(proc.tpname, locale)}</span>
-            {(proc.values.vac || missing.length > 0 || issue) && (
+            {(name || missing.length > 0 || issue) && (
               <span className="block truncate text-xs">
-                {proc.values.vac && <span className="text-foreground-muted">{proc.values.vac}</span>}
+                {name && <span className="text-foreground-muted">{name}</span>}
                 {(missing.length > 0 || issue) && (
-                  <span className={`text-red-600 ${proc.values.vac ? "ml-2" : ""}`}>{missing.length > 0 ? t("requiredMissing") : t(issue!)}</span>
+                  <span className={`text-red-600 ${name ? "ml-2" : ""}`}>{missing.length > 0 ? t("requiredMissing") : t(issue!)}</span>
                 )}
               </span>
             )}
+            {(proc.error || problem) && !locked && <span className="block text-xs text-red-600">{proc.error || ts(problem!)}</span>}
           </span>
         </button>
         <div className="relative">
@@ -1021,8 +1103,12 @@ function ProcedureCard({ currency, proc, form, date, expanded, onToggle, onPrice
         <div className="border-t border-gray-100 bg-gray-50/50 px-4 py-4">
           {!form ? <p className="text-xs text-foreground-muted/60">{t("loading")}</p> : (
             form.fields.some((f) => !CARD_SKIP.includes(f.column))
-              ? <><fieldset disabled={locked} className="min-w-0"><ProcedureFieldInputs form={form} values={proc.values} onChange={onValue} skip={CARD_SKIP} baseDate={date} /></fieldset>
-              {!!product && !locked && <StockBatch products={stock.data} name={product} day={date} unit={v.unit} apply={(serial,expiry)=>{onValue("ser",serial);onValue("expiry",expiry)}}/>}</>
+              ? <fieldset disabled={locked} className="min-w-0 space-y-3">
+                {category && <StockPicker products={stock} category={category} currency={currency} disabled={locked}
+                  label={ts("fromStock")} hint={ts("fromStockHint")} selected={product} onPick={onProduct} onClear={() => onProduct(null)}
+                  status={ts(locked ? "writtenOff" : "autoWriteOff", { quantity: amount(parseQuantity(proc.values.quantity ?? "") ?? 0, proc.values.unit ?? "") })} />}
+                <ProcedureFieldInputs form={form} values={proc.values} onChange={onValue} skip={[...CARD_SKIP, ...named]} baseDate={date} unitLocked={!!proc.productId} />
+              </fieldset>
               : <p className="text-xs text-foreground-muted/60">{t("noExtraFields")}</p>
           )}
         </div>

@@ -4,6 +4,9 @@ import { useTranslations } from "next-intl";
 import { inputClass, Notice } from "@/components/ui/kit";
 import { useTemplates } from "./views/TemplatesView";
 import type { PriceItem, VisitLine } from "@/lib/hooks/useClinicFeatures";
+import type { StockProduct } from "@/lib/types/api";
+import { unitLabel } from "./ProcedureFieldInputs";
+import { StockPicker } from "./StockPicker";
 
 export function matchesSpecies(x: PriceItem, species: string) {
   return (
@@ -31,6 +34,8 @@ export function lineTotal(x: VisitLine) {
   );
 }
 export function VisitItems({
+  stock,
+  addProduct,
   prices,
   species,
   lines,
@@ -39,6 +44,8 @@ export function VisitItems({
   currency,
   disabled,
 }: {
+  stock: StockProduct[] | undefined;
+  addProduct: (p: StockProduct) => void;
   prices: PriceItem[];
   species: string;
   lines: VisitLine[];
@@ -49,6 +56,8 @@ export function VisitItems({
 }) {
   const c = useTranslations("catalog"),
     t = useTranslations("templates"),
+    s = useTranslations("stock"),
+    v = useTranslations("visit"),
     f = useTranslations("features");
   const templates = useTemplates();
   const [selected, select] = useState<number[]>([]),
@@ -76,6 +85,8 @@ export function VisitItems({
   }
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3">
+      <StockPicker products={stock} currency={currency} disabled={disabled} onPick={addProduct}
+        label={s("usedProducts")} hint={s("fromStockHint")} />
       <div className="grid gap-2 sm:grid-cols-2">
         <select
           aria-label={t("apply") + " · " + t("procedure")}
@@ -183,7 +194,7 @@ export function VisitItems({
                   )
                 }
               />
-              {x.unit}
+              {x.unit && unitLabel(x.unit, v)}
               <b className="min-w-16 text-right">
                 {validLine(x) ? lineTotal(x) + " " + currency : "—"}
               </b>

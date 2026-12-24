@@ -1,7 +1,7 @@
 "use client";
 import { labPresets } from "./TemplatesView";
 import { useAdminMode } from "@/lib/hooks/useAdminMode";
-import { StockBatch, batches } from "../StockBatch";
+import { productByName } from "@/lib/utils/stock";
 import { unitLabel } from "../ProcedureFieldInputs";
 import { useState } from "react";
 import { useProcedureForms } from "@/lib/hooks/useProcedureData";
@@ -590,26 +590,20 @@ export function PricesView() {
                         patch({ [k]: e.target.value });
                         return;
                       }
-                      const lots = batches(stock.data, e.target.value);
-                      // Fill the batch details only when the name picks a
-                      // known drug or stock batch; while typing (or fixing a
-                      // typo) the fields already filled in stay as they are.
-                      if (!drug && !lots.length) {
+                      // A warehouse product brings its own serial and expiry
+                      // when it is used, so none are kept in the price list.
+                      const inStock = productByName(stock.data, e.target.value);
+                      // While typing (or fixing a typo) the fields already
+                      // filled in stay as they are.
+                      if (!drug && !inStock) {
                         patch({ product: e.target.value });
                         return;
                       }
-                      const lot = lots.length === 1 ? lots[0] : undefined;
                       patch({
                         product: e.target.value,
-                        serial:
-                          lot?.serial ??
-                          (lots.length ? "" : (drug?.catalog?.serial ?? "")),
-                        expiry:
-                          lot?.expiry ??
-                          (lots.length ? "" : (drug?.catalog?.expiry ?? "")),
-                        unit: units.includes(drug?.catalog?.unit ?? "")
-                          ? drug?.catalog?.unit
-                          : meta.unit ?? "",
+                        serial: inStock ? "" : (drug?.catalog?.serial ?? ""),
+                        expiry: inStock ? "" : (drug?.catalog?.expiry ?? ""),
+                        unit: [inStock?.unit, drug?.catalog?.unit].find((u) => u && units.includes(u)) ?? meta.unit ?? "",
                         quantity: drug?.catalog?.quantity || meta.quantity || "1",
                       });
                     }}
@@ -617,13 +611,6 @@ export function PricesView() {
                 )}
               </Field>
             ))}
-            {!!meta.product && (
-              <StockBatch
-                products={stock.data}
-                name={meta.product}
-                apply={(serial, expiry) => patch({ serial, expiry })}
-              />
-            )}
             <datalist id="catalog-products">
               {stock.data
                 ?.filter((x) => x.quantity > 0)

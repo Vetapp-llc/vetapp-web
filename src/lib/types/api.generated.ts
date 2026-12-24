@@ -4799,10 +4799,10 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Product */
+            /** @description Product and first delivery */
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["internal_handlers.ProductRequest"];
+                    "application/json": components["schemas"]["internal_handlers.CreateProductRequest"];
                 };
             };
             responses: {
@@ -4824,8 +4824,69 @@ export interface paths {
                         "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shop/products/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Warehouse report */
+        get: {
+            parameters: {
+                query: {
+                    /** @description First day (YYYY-MM-DD) */
+                    from: string;
+                    /** @description Last day (YYYY-MM-DD) */
+                    to: string;
+                    /** @description Only write-offs with this reason */
+                    reason?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.StockReportResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4851,10 +4912,10 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            /** @description Fields to change */
+            /** @description Product */
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["internal_handlers.UpdateProductRequest"];
+                    "application/json": components["schemas"]["internal_handlers.ProductFields"];
                 };
             };
             responses: {
@@ -4878,6 +4939,15 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4919,8 +4989,198 @@ export interface paths {
                         "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shop/products/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Product history */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Product ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.StockHistoryRow"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shop/products/{id}/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive a delivery */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Product ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Delivery */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.ReceiveRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ProductResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shop/products/{id}/write-offs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write off stock */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Product ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Quantity and reason */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.WriteOffRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ProductResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5903,13 +6163,13 @@ export interface components {
             type: string;
         };
         "internal_handlers.Catalog": {
-            perKg?: string;
             branches?: string[];
             category?: string;
             disabled?: boolean;
             duration?: number;
             expiry?: string;
             material?: string;
+            perKg?: string;
             product?: string;
             quantity?: string;
             serial?: string;
@@ -6080,6 +6340,7 @@ export interface components {
              *     ectoparasite prevention only.
              */
             expiry?: string;
+            jointVet?: string;
             koment?: string;
             lines?: components["schemas"]["vetapp-backend_internal_models.VisitLine"][];
             nout?: string;
@@ -6088,6 +6349,12 @@ export interface components {
             phone?: string;
             pname?: string;
             price?: string;
+            /**
+             * @description ProductID is the warehouse product given (vaccination, dehelminization
+             *     and ectoparasite prevention). Quantity is then required and counted in
+             *     the product's unit; its serial and expiry fill the ones left empty.
+             */
+            productId?: number;
             quantity?: string;
             sax?: string;
             ser?: string;
@@ -6120,7 +6387,31 @@ export interface components {
              *     Defaults to the caller. Must be a vet at the caller's clinic.
              */
             vetname?: string;
+            visitEnd?: string;
             visitKey?: string;
+            visitStart?: string;
+        };
+        "internal_handlers.CreateProductRequest": {
+            barcode?: string;
+            /**
+             * @description Category is the procedure the product is for.
+             * @enum {string}
+             */
+            category: "vaccine" | "ecto" | "deworm" | "other";
+            manufacturer?: string;
+            minQuantity?: number;
+            name: string;
+            packSize?: number;
+            /** @description PackUnit and PackSize: "ფლაკონი" holding 10 units. PackSize 1 = no packs. */
+            packUnit?: string;
+            /** @description ProcedureName is the clinic's own procedure name (category other). */
+            procedureName?: string;
+            receipt?: components["schemas"]["internal_handlers.ReceiptFields"];
+            /** @description Subtype is the vaccine type or the form of the drug; see GET options in the portal. */
+            subtype?: string;
+            unit: string;
+            unitPrice: string;
+            warnDays?: number;
         };
         "internal_handlers.CreateShopRequest": {
             comment?: string;
@@ -6247,6 +6538,7 @@ export interface components {
             times: string[];
         };
         "internal_handlers.LoginRequest": {
+            branch_id?: number;
             /**
              * @description Email is the sign-in identifier: an email address, or — when it has
              *     no "@" — the account's personal ID (memberlogin_members.last_name).
@@ -6254,9 +6546,11 @@ export interface components {
             email: string;
             mfa_code?: string;
             password: string;
+            select_branch?: boolean;
         };
         "internal_handlers.LoginResponse": {
             access_token: string;
+            branch?: components["schemas"]["internal_handlers.loginBranch"];
             /** @description camelCase — frontend expects this */
             refreshToken: string;
         };
@@ -6617,6 +6911,7 @@ export interface components {
             error?: string;
         };
         "internal_handlers.PinLoginRequest": {
+            branch_id?: number;
             device_token: string;
             pin: string;
             user_id: number;
@@ -6665,20 +6960,60 @@ export interface components {
             tp?: number;
             tpname?: string;
         };
-        "internal_handlers.ProductRequest": {
-            expiry?: string;
+        "internal_handlers.ProductFields": {
+            barcode?: string;
+            /**
+             * @description Category is the procedure the product is for.
+             * @enum {string}
+             */
+            category: "vaccine" | "ecto" | "deworm" | "other";
+            manufacturer?: string;
+            minQuantity?: number;
             name: string;
-            quantity?: number;
-            serial?: string;
+            packSize?: number;
+            /** @description PackUnit and PackSize: "ფლაკონი" holding 10 units. PackSize 1 = no packs. */
+            packUnit?: string;
+            /** @description ProcedureName is the clinic's own procedure name (category other). */
+            procedureName?: string;
+            /** @description Subtype is the vaccine type or the form of the drug; see GET options in the portal. */
+            subtype?: string;
+            unit: string;
             unitPrice: string;
+            warnDays?: number;
         };
         "internal_handlers.ProductResponse": {
+            barcode?: string;
+            /**
+             * @description Category is the procedure the product is for.
+             * @enum {string}
+             */
+            category: "vaccine" | "ecto" | "deworm" | "other";
+            /** @description ExpiredOn is the earliest expiry among the expired units. */
+            expiredOn?: string;
+            expiredQuantity?: number;
+            expiring?: boolean;
+            /** @description Expiry and Serial of the units that will be used next. */
             expiry?: string;
             id: number;
+            low?: boolean;
+            manufacturer?: string;
+            minQuantity?: number;
             name: string;
+            packSize?: number;
+            /** @description PackUnit and PackSize: "ფლაკონი" holding 10 units. PackSize 1 = no packs. */
+            packUnit?: string;
+            /** @description ProcedureName is the clinic's own procedure name (category other). */
+            procedureName?: string;
+            /** @description PurchasePrice of the last delivery; only for staff who manage stock. */
+            purchasePrice?: string;
+            /** @description Quantity is what can be used today; expired units are counted apart. */
             quantity: number;
             serial?: string;
+            /** @description Subtype is the vaccine type or the form of the drug; see GET options in the portal. */
+            subtype?: string;
+            unit: string;
             unitPrice: string;
+            warnDays?: number;
         };
         "internal_handlers.PublicPetInfo": {
             birth?: string;
@@ -6736,6 +7071,23 @@ export interface components {
             method?: "card" | "cash";
             productId: number;
             quantity: number;
+        };
+        "internal_handlers.ReceiptFields": {
+            expiry?: string;
+            packPrice?: string;
+            packs?: number;
+            purchasePrice?: string;
+            quantity?: number;
+            serial?: string;
+        };
+        "internal_handlers.ReceiveRequest": {
+            expiry?: string;
+            packPrice?: string;
+            packs?: number;
+            purchasePrice?: string;
+            quantity?: number;
+            serial?: string;
+            unitPrice?: string;
         };
         "internal_handlers.RecordPaymentRequest": {
             /** @description Amount in GEL (the whole payment) */
@@ -6847,6 +7199,9 @@ export interface components {
         "internal_handlers.StaffResponse": {
             activeBranch?: string;
             blockedBranches?: string[];
+            branchIds?: {
+                [key: string]: number;
+            };
             branches?: string[];
             email: string;
             employee?: boolean;
@@ -6865,6 +7220,64 @@ export interface components {
             /** @description Expiry is the last day of the trial, YYYY-MM-DD. */
             expiry: string;
             message: string;
+        };
+        "internal_handlers.StockExpiredRow": {
+            expiry: string;
+            manufacturer?: string;
+            name: string;
+            productId: number;
+            /** @description Remaining is still in the warehouse, WrittenOff was written off as expired. */
+            remaining: number;
+            unit?: string;
+            writtenOff: number;
+        };
+        "internal_handlers.StockHistoryRow": {
+            by?: string;
+            date: string;
+            expiry?: string;
+            kind: string;
+            note?: string;
+            packUnit?: string;
+            packs?: number;
+            purchasePrice?: string;
+            quantity: number;
+            salePrice?: string;
+            serial?: string;
+            unit?: string;
+        };
+        "internal_handlers.StockReportResponse": {
+            byMonth?: boolean;
+            expired: components["schemas"]["internal_handlers.StockExpiredRow"][];
+            /** @description Truncated: only the newest write-offs are listed. */
+            truncated?: boolean;
+            usage: components["schemas"]["internal_handlers.StockUsageRow"][];
+            writeOffs: components["schemas"]["internal_handlers.StockWriteOffRow"][];
+        };
+        "internal_handlers.StockUsageRow": {
+            category?: string;
+            manufacturer?: string;
+            name: string;
+            /** @description Period is a day, or a month when the report covers more than 62 days. */
+            period: string;
+            productId: number;
+            quantity: number;
+            /** @description Times is the number of procedures it was used in. */
+            times: number;
+            unit?: string;
+            vetId?: number;
+            vetName?: string;
+        };
+        "internal_handlers.StockWriteOffRow": {
+            by?: string;
+            date: string;
+            expiry?: string;
+            id: number;
+            manufacturer?: string;
+            name: string;
+            note?: string;
+            quantity: number;
+            reason: string;
+            unit?: string;
         };
         "internal_handlers.TransferPetRequest": {
             personal_id: string;
@@ -6918,13 +7331,6 @@ export interface components {
              */
             weight?: string;
         };
-        "internal_handlers.UpdateProductRequest": {
-            expiry?: string;
-            name?: string;
-            quantity?: number;
-            serial?: string;
-            unitPrice?: string;
-        };
         "internal_handlers.UserResponse": {
             account_deletion_available?: boolean;
             account_deletion_request_available?: boolean;
@@ -6951,11 +7357,22 @@ export interface components {
             brands: components["schemas"]["internal_handlers.SelectOption"][];
             vaccines: components["schemas"]["internal_handlers.SelectOption"][];
         };
+        "internal_handlers.WriteOffRequest": {
+            /** @description Note says why; required when the reason is "other". */
+            note?: string;
+            quantity: number;
+            /** @enum {string} */
+            reason: "damage" | "expired" | "lost" | "other";
+        };
         "internal_handlers.YearlyClinicStats": {
             monthlyBreakdown?: components["schemas"]["internal_handlers.MonthlyTotal"][];
             procedures?: components["schemas"]["internal_handlers.ProcedureTypeRevenue"][];
             total?: string;
             year?: string;
+        };
+        "internal_handlers.loginBranch": {
+            id?: number;
+            name?: string;
         };
         "vetapp-backend_internal_models.Procedure": {
             /**
@@ -6989,6 +7406,7 @@ export interface components {
              */
             expiry?: string;
             id?: number;
+            jointVet?: string;
             /** @description Vet-internal notes */
             koment?: string;
             lines?: components["schemas"]["vetapp-backend_internal_models.VisitLine"][];
@@ -7035,6 +7453,8 @@ export interface components {
             /** @description Procedure type display name */
             tpname?: string;
             unit?: string;
+            /** @description Used are the warehouse products the record took (stock_moves). */
+            used?: components["schemas"]["vetapp-backend_internal_models.StockUsed"][];
             /** @description Pet ID (as string) */
             uuid?: string;
             /** @description Vaccine/procedure name OR tp=11 drops-custom OR tp=12 custom drug */
@@ -7060,12 +7480,26 @@ export interface components {
             vacn?: string;
             /** @description Vet member ID (numeric string) — empty/0 means owner-added */
             vetname?: string;
+            visitEnd?: string;
             visitKey?: string;
+            visitStart?: string;
+        };
+        "vetapp-backend_internal_models.StockUsed": {
+            expiry?: string;
+            manufacturer?: string;
+            name: string;
+            productId: number;
+            quantity: number;
+            serial?: string;
+            source: string;
+            unit?: string;
         };
         "vetapp-backend_internal_models.VisitLine": {
             excluded?: boolean;
             id?: number;
             name?: string;
+            /** @description ProductID is set on a line picked from the warehouse; ID is then 0. */
+            productId?: number;
             quantity?: string;
             unit?: string;
             unitPrice?: string;

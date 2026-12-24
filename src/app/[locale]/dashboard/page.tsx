@@ -19,6 +19,7 @@ import { useBackClose } from "@/lib/hooks/useBackClose";
 import { useAdminMode } from "@/lib/hooks/useAdminMode";
 import breedsData from "@/lib/data/breeds.json";
 import { TemplatesView } from "@/components/dashboard/views/TemplatesView";
+import { StockView } from "@/components/dashboard/views/StockView";
 import { ShopView, PricesView, StaffView, AppointmentsView, PromoView, AccountView } from "@/components/dashboard/views/ClinicViews";
 import { ApiError, apiRequest } from "@/lib/api/request";
 
@@ -845,7 +846,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+    <div className={`mx-auto px-4 py-6 sm:px-6 ${view === "stock" ? "max-w-6xl" : "max-w-4xl"}`}>
       {/* Back Button */}
       {view !== "home" && <BackButton onClick={goHome} />}
 
@@ -853,6 +854,7 @@ export default function DashboardPage() {
       {view === "home" && <SearchTab onViewOwner={openOwnerModal} onViewPet={openPetModal} onAdd={openAddModal} />}
       {view === "stats" && <AdminGate><StatsTab /></AdminGate>}
       {view === "patients" && <PatientsTab onViewPet={openPetModal} onViewOwner={openOwnerModal} />}
+      {view === "stock" && <StockView />}
       {view === "shop" && <ShopView />}
       {view === "templates" && <TemplatesView />}
       {view === "prices" && <AdminGate><PricesView /></AdminGate>}

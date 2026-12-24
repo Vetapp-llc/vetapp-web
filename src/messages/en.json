@@ -706,6 +706,8 @@
     "access": "Manage accounts"
   },
   "operations": {
+    "less": "Show less",
+    "closeAll": "Dismiss all",
     "employee": "Employee",
     "allBranches": "All branches",
     "defaults": "Leave unchecked to notify the assigned vet, or clinic admins for checkout.",

@@ -181,7 +181,7 @@ export function TodayPatients({
         ) : (
           <>
             {/* Desktop: table */}
-            <table className="hidden w-full text-sm md:table">
+            <table className="hidden w-full text-sm lg:table">
               <thead>
                 <tr className="text-left text-[10.5px] font-semibold uppercase tracking-wider text-foreground-muted/50">
                   <th className="py-2 pr-3">{t("pet")}</th>
@@ -199,7 +199,7 @@ export function TodayPatients({
                     <td className="py-2.5 pr-3">{ownerButton(row)}</td>
                     <td className="py-2.5 pr-3 text-primary-dark">{localizeProcedureType(row.tpname, locale)}</td>
                     <td className="py-2.5 pr-3 text-primary-dark">{vetOf(row) || <span className="text-foreground-muted/40">—</span>}</td>
-                    <td className="py-2.5 pr-3 text-right font-semibold tabular-nums text-primary-dark">{priceOf(row)} {currency}</td>
+                    <td className="whitespace-nowrap py-2.5 pr-3 text-right font-semibold tabular-nums text-primary-dark">{priceOf(row)} {currency}</td>
                     <td className="py-2.5">{status(row)}</td>
                   </tr>
                 ))}
@@ -207,7 +207,7 @@ export function TodayPatients({
             </table>
 
             {/* Phone: cards */}
-            <ul className="space-y-2 md:hidden">
+            <ul className="space-y-2 lg:hidden">
               {visible.map((row) => (
                 <li key={row.id} className="rounded-xl border border-gray-100 p-3 text-sm">
                   <div className="flex items-start justify-between gap-2">

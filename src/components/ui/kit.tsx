@@ -41,6 +41,11 @@ export function Button({
   );
 }
 
+/** The buttons of a list row, kept together at its end so they line up from row to row. */
+export function RowActions({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-2 max-lg:w-full lg:ml-auto lg:justify-end">{children}</div>;
+}
+
 /**
  * A destructive action that needs a second, explicit click (no blocking
  * browser dialogs). Once armed it shows Confirm and Cancel and stays armed

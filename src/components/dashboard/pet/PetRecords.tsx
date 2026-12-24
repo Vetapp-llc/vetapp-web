@@ -18,7 +18,7 @@ import { CATEGORY_BY_TP, productByName, productName as namedProduct, productValu
 import { StockPicker, useQuantityText } from "../StockPicker";
 import { FiscalCheckout, FiscalSlip, useRegister } from "../FiscalCheckout";
 import { Pagination } from "../Pagination";
-import { Button, ConfirmButton, Empty, Field, Modal, Notice, PaidBadge, inputClass } from "@/components/ui/kit";
+import { Button, ConfirmButton, Empty, Field, Modal, Notice, RowActions, PaidBadge, inputClass } from "@/components/ui/kit";
 import { ProcedureFieldInputs, RESULT_POSITIVE, detailIssue, fieldLabel, missingFields, quantityText, withDependents } from "../ProcedureFieldInputs";
 
 // A pet's records at this clinic, with the actions of vet/procedures.php:
@@ -167,8 +167,10 @@ export function PetRecords({ petId, species, focus, filter, neuteringLabel, onOp
             <b>{t("unpaidItems")}:</b> {unpaidData?.total ?? unpaid.length} · {totalPrice(unpaid)} {currency}
             {(unpaidData?.total ?? 0) > unpaid.length && <span className="ml-1 text-xs">({unpaid.length} / {unpaidData?.total})</span>}
           </div>
-          <AlertAction kind="checkout" pet={petId} />
-          {access.payments&&<Button small disabled={!register.data || register.isError} onClick={() => { setTargetProcedure(0); setPaying(true); }}>{t("takePayment")}</Button>}
+          <RowActions>
+            <AlertAction kind="checkout" pet={petId} />
+            {access.payments&&<Button small disabled={!register.data || register.isError} onClick={() => { setTargetProcedure(0); setPaying(true); }}>{t("takePayment")}</Button>}
+          </RowActions>
         </div>
       )}
 

@@ -13,7 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   useAllergies, useCertificate, useAppointments, useSlots, useStaff, usePrices, type CertTreatment, type Appointment,
 } from "@/lib/hooks/useClinicFeatures";
-import { Button, ConfirmButton, Empty, Field, Modal, Notice, inputClass } from "@/components/ui/kit";
+import { Button, ConfirmButton, Empty, Field, Modal, Notice, RowActions, inputClass } from "@/components/ui/kit";
 import { useRegister } from "../FiscalCheckout";
 import { PrintableDocument } from "@/components/ui/printable-document";
 
@@ -502,12 +502,14 @@ export function PetAppointments({ petId }: { petId: string }) {
       ) : (
         <ul className="space-y-2">
           {data.data.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm">
-              <span><b>{a.date}</b> {a.time || t("noTime")} · {a.tpname}{a.branch && " · "+a.branch}{a.price ? ` · ${a.price} ${currency}` : ""}</span>
-              {a.date === todayGeorgia() && access.procedures && String(getStoredSession()?.user.id) === a.vetname &&
-                <Button small disabled={opening} onClick={() => start(a.id)}>{op("startVisit")}</Button>}
-              {access.bookings && <AlertAction kind="waiting" pet={petId} vet={a.vetname} />}
-              {access.bookings && <><Reschedule booking={a}/><ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => cancel(a.id)}>{t("cancelAppointment")}</ConfirmButton></>}
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-gray-100 px-3 py-2 text-sm">
+              <span className="min-w-0 [overflow-wrap:anywhere]"><b>{a.date}</b> {a.time || t("noTime")} · {a.tpname}{a.branch && " · "+a.branch}{a.price ? ` · ${a.price} ${currency}` : ""}</span>
+              <RowActions>
+                {a.date === todayGeorgia() && access.procedures && String(getStoredSession()?.user.id) === a.vetname &&
+                  <Button small disabled={opening} onClick={() => start(a.id)}>{op("startVisit")}</Button>}
+                {access.bookings && <AlertAction kind="waiting" pet={petId} vet={a.vetname} />}
+                {access.bookings && <><Reschedule booking={a}/><ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => cancel(a.id)}>{t("cancelAppointment")}</ConfirmButton></>}
+              </RowActions>
             </li>
           ))}
         </ul>

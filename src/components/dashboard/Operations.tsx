@@ -13,7 +13,8 @@ const kinds = ["waiting", "booked", "late", "checkout"] as const;
 type Kind = (typeof kinds)[number];
 const stockKinds = { stock_low: "alertLow", stock_expiring: "alertExpiring", stock_expired: "alertExpired" } as const;
 type StockKind = keyof typeof stockKinds;
-type Event = { procedureId?: number; key: string; kind: Kind; pet: string; text: string }
+type VisitEvent = { procedureId?: number; key: string; kind: Kind; pet: string; name?: string; text: string };
+type Event = VisitEvent
   | { key: string; kind: StockKind; items: { name: string; expiry: string; quantity: number; unit: string }[] };
 type Settings = {
   warehouse?: number;
@@ -95,61 +96,75 @@ export function Alerts({ onStock }: { onStock?: () => void }) {
       audio.current = null;
     };
   }, [id, storageKey]);
-  const dismiss = (key: string) => {
-    dismissed.current.add(key);
+  const [all, showAll] = useState(false);
+  const dismiss = (...keys: string[]) => {
+    keys.forEach(key => dismissed.current.add(key));
     try {
       sessionStorage.setItem(storageKey, JSON.stringify([...dismissed.current].slice(-500)));
     } catch { /* In-memory dismissal still works. */ }
-    set(xs => xs.filter(x => x.key !== key));
+    set(xs => xs.filter(x => !keys.includes(x.key)));
   };
   const stock = onStock ? items.filter((e) => "items" in e) : [];
+  const visits = items.filter((e) => !("items" in e)) as VisitEvent[];
+  const shown = all ? visits : visits.slice(0, 3);
   return (
     <>
+      {/* Under the menu, not over the page: a floating pile hid the buttons beneath it. */}
+      <aside aria-live="polite" className="z-30 sm:sticky sm:top-[53px]">
+        {visits.length > 0 && (
+          <div className="flex max-h-[40vh] flex-wrap items-center gap-2 overflow-y-auto border-b border-primary/15 bg-[#eef5fe] px-4 py-2 sm:px-6">
+            {shown.map((e, i) => (
+              <div key={e.key} className={`${i > 0 && !all ? "max-lg:hidden" : ""} flex max-w-full items-center rounded-lg border border-primary/20 border-l-4 border-l-primary bg-white pl-3 text-sm`}>
+                <Link
+                  className="min-w-0 py-1.5 font-semibold text-primary hover:underline [overflow-wrap:anywhere]"
+                  onNavigate={(event) => {
+                    if (!window.dispatchEvent(new Event("vetapp-alert-open", { cancelable: true }))) {
+                      event.preventDefault();
+                      return;
+                    }
+                    dismiss(e.key);
+                  }}
+                  href={
+                    petHref(e.pet) + (e.kind === "checkout"
+                      ? "?checkout=1" + (e.procedureId ? "&procedure=" + e.procedureId : "")
+                      : "?appointments=1") + "&alert=" + encodeURIComponent(e.key)
+                  }
+                >
+                  {e.text || t(e.kind)} · {e.name || "#" + e.pet}
+                </Link>
+                <button type="button" aria-label={ts("dismiss")} className="px-2.5 py-1.5 text-lg leading-none text-foreground-muted hover:text-primary-dark cursor-pointer" onClick={() => dismiss(e.key)}>×</button>
+              </div>
+            ))}
+            {visits.length > 1 && (
+              <button type="button" aria-expanded={all} className={`${visits.length > 3 ? "" : "lg:hidden"} px-2 py-1.5 text-sm font-semibold text-primary hover:underline cursor-pointer`} onClick={() => showAll(!all)}>
+                {all ? t("less") : <>
+                  <span className="lg:hidden">{ts("alertMore", { count: visits.length - 1 })}</span>
+                  <span className="max-lg:hidden">{ts("alertMore", { count: visits.length - 3 })}</span>
+                </>}
+              </button>
+            )}
+            {visits.length > 1 && (
+              <button type="button" className="ml-auto px-2 py-1.5 text-xs text-foreground-muted hover:text-primary-dark hover:underline cursor-pointer" onClick={() => dismiss(...visits.map((e) => e.key))}>
+                {t("closeAll")}
+              </button>
+            )}
+          </div>
+        )}
+      </aside>
       {/* In the page rather than over it: these can stay up while the vet works. */}
       {stock.length > 0 && (
         <div role="status" className="divide-y divide-amber-200/60 border-b border-amber-200 bg-amber-50 text-sm text-amber-950">
           {stock.map((e) => (
             <div key={e.key} className="flex items-center gap-3 px-4 py-1.5 sm:px-6">
-              <button type="button" className="min-w-0 flex-1 text-left cursor-pointer hover:underline [overflow-wrap:anywhere]" onClick={() => { dismiss(e.key); onStock?.(); }}>
-                <b>{ts(stockKinds[e.kind])}:</b>{" "}
-                {e.items.slice(0, 5).map((p) => `${p.name} — ${e.kind === "stock_low" ? amount(p.quantity, p.unit) : p.expiry}`).join(" · ")}
-                {e.items.length > 5 && ` · ${ts("alertMore", { count: e.items.length - 5 })}`}
+              <button type="button" className="min-w-0 flex-1 truncate text-left cursor-pointer hover:underline" onClick={() => { dismiss(e.key); onStock?.(); }}>
+                <b>{ts(stockKinds[e.kind])} ({e.items.length}):</b>{" "}
+                {e.items.map((p) => `${p.name} — ${e.kind === "stock_low" ? amount(p.quantity, p.unit) : p.expiry}`).join(" · ")}
               </button>
               <button type="button" aria-label={ts("dismiss")} className="px-2 text-lg leading-none cursor-pointer" onClick={() => dismiss(e.key)}>×</button>
             </div>
           ))}
         </div>
       )}
-      <aside
-        aria-live="polite"
-        className="fixed top-20 right-3 z-[85] max-h-[65vh] overflow-auto space-y-2 max-w-[90vw]"
-      >
-        {items.map((e) => "items" in e ? null : (
-          <div
-            key={e.key}
-            className="bg-white border-l-4 border-primary p-4 shadow-lg rounded-lg flex gap-4 max-w-sm"
-          >
-            <Link
-              className="text-sm font-semibold text-primary"
-              onNavigate={(event) => {
-                if (!window.dispatchEvent(new Event("vetapp-alert-open", { cancelable: true }))) {
-                  event.preventDefault();
-                  return;
-                }
-                dismiss(e.key);
-              }}
-              href={
-                petHref(e.pet) + (e.kind === "checkout"
-                  ? "?checkout=1" + (e.procedureId ? "&procedure=" + e.procedureId : "")
-                  : "?appointments=1") + "&alert=" + encodeURIComponent(e.key)
-              }
-            >
-              {e.text || t(e.kind)} · #{e.pet}
-            </Link>
-            <button onClick={() => dismiss(e.key)}>×</button>
-          </div>
-        ))}
-      </aside>
     </>
   );
 }
@@ -165,9 +180,9 @@ export function AlertAction({
   const t = useTranslations("operations"),
     [state, set] = useState("");
   return (
-    <button
-      type="button"
-      className="text-xs font-semibold text-primary p-2"
+    <Button
+      small
+      variant="secondary"
       disabled={state === "busy" || state === "done"}
       onClick={async () => {
         set("busy");
@@ -181,7 +196,7 @@ export function AlertAction({
     >
       {state === "done" ? "✓ " : state === "error" ? "! " : ""}
       {t(kind === "waiting" ? "arrived" : "send")}
-    </button>
+    </Button>
   );
 }
 export function OperationsPanel({

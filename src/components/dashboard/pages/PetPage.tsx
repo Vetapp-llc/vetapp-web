@@ -188,7 +188,7 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
       )}
       {tab === "appointments" && (
         <section className={`${pageCard} p-5`}>
-          {access.bookings&&<button type="button" onClick={() => setBookOpen(true)} className="rounded-lg border border-primary/30 bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5 cursor-pointer">
+          {access.bookings&&<button type="button" onClick={() => setBookOpen(true)} className="mb-3 rounded-lg border border-primary/30 bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5 cursor-pointer">
             {tf("bookAppointment")}
           </button>}
           <PetAppointments petId={id} />

@@ -114,17 +114,13 @@ function PetsTab({ onViewPet }: { onViewPet: (id: string) => void }) {
                       {localizeSpeciesValue(pet.species, locale)}
                       {pet.breed ? ` · ${pet.breed}` : ""}
                       {pet.sex ? ` · ${localizeSex(pet.sex, locale)}` : ""}
+                      {pet.chip ? ` · ${pet.chip}` : ""}
                     </p>
                   </div>
                   <div className="hidden sm:block text-right">
                     <p className="text-xs font-medium text-primary-dark">{pet.ownerName}</p>
                     <p className="text-xs text-foreground-muted/40">{pet.ownerPhone}</p>
                   </div>
-                  {pet.chip && (
-                    <span className="hidden md:inline-flex rounded-lg bg-gray-100 px-2 py-0.5 text-[0.625rem] font-mono text-foreground-muted/50">
-                      {pet.chip}
-                    </span>
-                  )}
                 </div>
               </button>
             ))}

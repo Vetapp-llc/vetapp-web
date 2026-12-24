@@ -146,9 +146,9 @@ export function ClinicLedger({ view }: { view: "expenses" | "reminders" }) {
           <li className="flex items-center flex-wrap gap-3 py-3" key={row.id}>
             <time className="tabular-nums text-slate-500">{row.day}</time>
             {expense ? (
-              <span>{row.branch}</span>
+              row.branch && <span>{row.branch}</span>
             ) : (
-              <Link className="font-bold text-primary" href={petHref(row.pet)}>
+              <Link className="font-bold text-primary [overflow-wrap:anywhere] sm:w-40" href={petHref(row.pet)}>
                 {row.name} ↗
               </Link>
             )}

@@ -123,13 +123,13 @@ function ProductList({ products, currency, open }: { products: StockProduct[]; c
       {!rows.length ? <Empty>{t("nothingFound")}</Empty> : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="max-md:hidden"><tr className="text-left text-xs text-foreground-muted [&>th]:py-2 [&>th]:pr-4 [&>th]:font-semibold">
+            <thead className="max-xl:hidden"><tr className="text-left text-xs text-foreground-muted [&>th]:py-2 [&>th]:pr-4 [&>th]:font-semibold">
               <th>{t("product")}</th><th>{t("inStock")}</th><th>{t("expiryShort")}</th><th className="text-right">{t("purchase")}</th><th className="text-right">{t("sale")}</th><th />
             </tr></thead>
             <tbody>
               {rows.slice(0, shown).map((p) => (
-                <tr key={p.id} className="border-t border-gray-100 align-top max-md:flex max-md:flex-wrap max-md:py-2 [&>td]:py-3 [&>td]:pr-4 max-md:[&>td]:py-1">
-                  <td className="min-w-48 max-md:w-full">
+                <tr key={p.id} className="border-t border-gray-100 align-top max-xl:flex max-xl:flex-wrap max-xl:py-2 [&>td]:py-3 [&>td]:pr-4 max-xl:[&>td]:py-1">
+                  <td className="min-w-48 max-xl:w-full">
                     <button type="button" onClick={() => open({ kind: "history", product: p })} className="text-left font-semibold text-primary-dark hover:text-primary hover:underline cursor-pointer">{p.name}</button>
                     <span className="block text-xs text-foreground-muted">{[p.manufacturer, t(p.category), p.procedureName || kindLabel(p.subtype, t)].filter(Boolean).join(" · ")}</span>
                   </td>
@@ -143,10 +143,10 @@ function ProductList({ products, currency, open }: { products: StockProduct[]; c
                     {p.expiry || "—"}
                     {p.expiring && <span className={`${badge} mt-0.5 block w-fit bg-amber-50 text-amber-800`}>{t("expiring")}</span>}
                   </td>
-                  <td className="whitespace-nowrap text-right tabular-nums"><span className="text-xs text-foreground-muted md:hidden">{t("purchase")}: </span>{p.purchasePrice ? `${p.purchasePrice} ${currency}` : "—"}</td>
-                  <td className="whitespace-nowrap text-right font-semibold tabular-nums"><span className="text-xs font-normal text-foreground-muted md:hidden">{t("sale")}: </span>{p.unitPrice} {currency}</td>
-                  <td className="!pr-0">
-                    <div className="flex flex-wrap gap-1 whitespace-nowrap md:min-w-44 md:justify-end">
+                  <td className="whitespace-nowrap text-right tabular-nums"><span className="text-xs text-foreground-muted xl:hidden">{t("purchase")}: </span>{p.purchasePrice ? `${p.purchasePrice} ${currency}` : "—"}</td>
+                  <td className="whitespace-nowrap text-right font-semibold tabular-nums"><span className="text-xs font-normal text-foreground-muted xl:hidden">{t("sale")}: </span>{p.unitPrice} {currency}</td>
+                  <td className="!pr-0 max-xl:w-full">
+                    <div className="flex flex-wrap gap-1 whitespace-nowrap xl:ml-auto xl:grid xl:w-fit xl:grid-cols-2 min-[1400px]:flex min-[1400px]:flex-nowrap">
                       <Button small variant="secondary" disabled={!p.unit} onClick={() => open({ kind: "receive", product: p })}>{t("receive")}</Button>
                       <Button small variant="secondary" disabled={p.quantity + p.expiredQuantity <= 0} onClick={() => open({ kind: "writeOff", product: p })}>{t("writeOff")}</Button>
                       <Button small variant="ghost" onClick={() => open({ kind: "edit", product: p })}>{t("edit")}</Button>
@@ -182,7 +182,7 @@ function ExpiredList({ products, open }: { products: StockProduct[]; open: (d: D
               <p className="text-xs text-foreground-muted">{[p.manufacturer, t(p.category)].filter(Boolean).join(" · ")}</p>
             </div>
             <p className="text-red-700">{t("expiredOn")}: <b className="tabular-nums">{p.expiredOn}</b></p>
-            <p className="font-bold tabular-nums text-primary-dark">{amount(p.expiredQuantity, p.unit)}</p>
+            <p className="font-bold tabular-nums text-primary-dark sm:w-24 sm:text-right">{amount(p.expiredQuantity, p.unit)}</p>
             <Button small onClick={() => open({ kind: "writeOff", product: p, reason: "expired" })}>{t("writeOff")}</Button>
           </li>
         ))}

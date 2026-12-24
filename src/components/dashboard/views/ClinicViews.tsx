@@ -13,7 +13,7 @@ import {
 } from "@/lib/hooks/useClinicFeatures";
 import { FiscalLedger, useRegister } from "../FiscalCheckout";
 import { Pagination } from "../Pagination";
-import { Button, Card, ConfirmButton, Empty, Field, Modal, Notice, PageTitle, inputClass } from "@/components/ui/kit";
+import { Button, Card, ConfirmButton, Empty, Field, Modal, Notice, PageTitle, RowActions, inputClass } from "@/components/ui/kit";
 import { Reschedule, BookAppointmentModal } from "../pet/PetExtras";
 import { getClinicInfo, getStoredSession, signOut } from "@/lib/utils/session";
 import { clinicPhotoUrl, memberPhotoUrl, squareJpeg, usePhotos } from "@/lib/hooks/usePhotos";
@@ -434,15 +434,14 @@ export function AppointmentsView() {
         <Card>
           <ul className="divide-y divide-gray-50">
             {data.data.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                <div>
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 text-sm">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <p className="font-semibold text-primary-dark">{a.date} · {a.time || t("noTime")} · {a.tpname}{a.branch && " · "+a.branch}</p>
                   <p className="text-xs text-foreground-muted/60">
                     {[a.pname, a.ownern, vetName(a.vetname), a.price ? `${a.price} ${currency}` : "", a.koment].filter(Boolean).join(" · ")}
                   </p>
                 </div>
-                {access.bookings&&<Reschedule booking={a}/> }
-                {access.bookings&&<ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/appointments/${a.id}`); refresh(); qc.invalidateQueries({ queryKey: ["slots"] }); })}>{t("cancelAppointment")}</ConfirmButton>}
+                {access.bookings&&<RowActions><Reschedule booking={a}/><ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/appointments/${a.id}`); refresh(); qc.invalidateQueries({ queryKey: ["slots"] }); })}>{t("cancelAppointment")}</ConfirmButton></RowActions>}
               </li>
             ))}
           </ul>

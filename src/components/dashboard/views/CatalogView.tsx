@@ -60,7 +60,7 @@ export function PricesView() {
   const c = useTranslations("catalog"),
     t = useTranslations("templates"),
     f = useTranslations("features");
-  const stock = useProducts(),
+  const stock = useProducts("procedures"),
     prices = usePrices(true),
     staff = useStaff(),
     qc = useQueryClient(),

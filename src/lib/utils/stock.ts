@@ -1,4 +1,4 @@
-import type { StockCategory, StockProduct } from "@/lib/types/api";
+import type { StockCategory, StockPlace, StockProduct } from "@/lib/types/api";
 import type { ProcedureForm } from "@/lib/hooks/useProcedureData";
 import { ApiError } from "@/lib/api/request";
 import { drugColumns } from "./drugColumns";
@@ -7,6 +7,8 @@ import { presetQuantity } from "./visitQuantity";
 /** Warehouse arithmetic and lookups. Quantities have at most three decimals. */
 
 export const STOCK_CATEGORIES: StockCategory[] = ["vaccine", "ecto", "deworm", "other"];
+
+export const STOCK_PLACES: StockPlace[] = ["both", "procedures", "shop"];
 
 /** The kinds the server accepts for each category (stock.go, productKinds). */
 export const PRODUCT_KINDS: Record<StockCategory, string[]> = {
@@ -86,10 +88,11 @@ export function ean13(code: string): string | null {
 }
 
 /** Products whose name, maker, type, procedure or barcode holds every typed word. */
-export function searchProducts(products: StockProduct[], query: string, category: StockCategory | "" = ""): StockProduct[] {
+export function searchProducts(products: StockProduct[], query: string, category: StockCategory | "" = "", place?: "shop" | "procedures"): StockProduct[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return products.filter((p) => {
     if (category && p.category !== category) return false;
+    if (place && p.place !== "both" && p.place !== place) return false;
     const text = [p.name, p.manufacturer, p.subtype, p.procedureName, p.barcode].join(" ").toLowerCase();
     return words.every((w) => text.includes(w));
   });
@@ -158,7 +161,7 @@ export function quantityProblem(p: StockProduct | undefined, quantity: string, h
   return p && !pastDay && milli(n) > milli(p.quantity) + milli(held) ? "stock_short" : null;
 }
 
-const STOCK_ERRORS = ["stock_short", "stock_unit", "stock_missing", "stock_changed", "stock_choose", "stock_invalid", "stock_expired", "stock_category", "stock_left", "stock_saved", "unit_used", "barcode_taken", "product_exists"] as const;
+const STOCK_ERRORS = ["stock_short", "stock_unit", "stock_missing", "stock_changed", "stock_choose", "stock_invalid", "stock_expired", "stock_category", "stock_place", "stock_left", "stock_saved", "unit_used", "barcode_taken", "product_exists"] as const;
 
 /** A refusal from the warehouse in the reader's language; other errors as they came. */
 export function stockErrorText(e: unknown, t: (key: (typeof STOCK_ERRORS)[number]) => string, fallback: string): string {

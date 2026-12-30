@@ -1415,6 +1415,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List expenses */
+        get: {
+            parameters: {
+                query: {
+                    /** @description First day (YYYY-MM-DD) */
+                    from: string;
+                    /** @description Last day (YYYY-MM-DD) */
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ExpenseRow"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Add expense */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: components["requestBodies"]["internal_handlers.ExpenseRequest"];
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/expenses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update expense */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description Month the change starts from (YYYY-MM), for a monthly expense */
+                    month?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Expense ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: components["requestBodies"]["internal_handlers.ExpenseRequest"];
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Delete expense */
+        delete: {
+            parameters: {
+                query?: {
+                    /** @description Month a monthly expense stops in (YYYY-MM) */
+                    month?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Expense ID */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "*/*": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications/sms/reminders": {
         parameters: {
             query?: never;
@@ -5675,6 +5847,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stats/clinic/finance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get clinic finance statistics */
+        get: {
+            parameters: {
+                query: {
+                    /** @description First day (YYYY-MM-DD) */
+                    from: string;
+                    /** @description Last day (YYYY-MM-DD) */
+                    to: string;
+                    /** @description Clinic code (admin only) */
+                    clinic?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.FinanceStats"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stats/clinic/monthly": {
         parameters: {
             query?: never;
@@ -6640,6 +6873,12 @@ export interface components {
             packUnit?: string;
             /** @description PerKg is how many units a kilogram of body weight needs; 0 = not by weight. */
             perKg?: number;
+            /**
+             * @description Place is where the product is offered: in the shop, in procedures or
+             *     both. Left out, a new product is in both and an old one stays put.
+             * @enum {string}
+             */
+            place?: "both" | "shop" | "procedures";
             /** @description ProcedureName is the clinic's own procedure name (category other). */
             procedureName?: string;
             receipt?: components["schemas"]["internal_handlers.ReceiptFields"];
@@ -6719,6 +6958,109 @@ export interface components {
             code?: string;
             error: string;
             retry_after?: number;
+        };
+        "internal_handlers.ExpenseRequest": {
+            amount: string;
+            /** @enum {string} */
+            category?: "fixed" | "salary" | "capital" | "unexpected";
+            day: string;
+            description: string;
+            monthly?: boolean;
+            taxPercent?: number;
+        };
+        "internal_handlers.ExpenseRow": {
+            amount: number;
+            branch?: string;
+            /** @enum {string} */
+            category: "fixed" | "salary" | "capital" | "unexpected";
+            day: string;
+            description: string;
+            id: number;
+            monthly?: boolean;
+            /** @description Since is the first day of a monthly expense. */
+            since?: string;
+            tax?: number;
+            /** @description TaxPercent of the amount goes to the budget; Tax is that part. */
+            taxPercent?: number;
+        };
+        "internal_handlers.FinanceCost": {
+            amount: number;
+            period: string;
+        };
+        "internal_handlers.FinanceExpense": {
+            amount: number;
+            category: string;
+            name: string;
+            period: string;
+            tax?: number;
+        };
+        "internal_handlers.FinanceIncome": {
+            amount: number;
+            method?: string;
+            period: string;
+            /** @description Source is "services" or "shop"; Method "card", "cash" or "" when unknown. */
+            source: string;
+        };
+        "internal_handlers.FinanceProduct": {
+            category?: string;
+            cost?: number;
+            id: number;
+            income?: number;
+            /**
+             * @description Kind: sold in the shop, used in a procedure, or written off.
+             * @enum {string}
+             */
+            kind: "sale" | "procedure" | "writeOff";
+            name: string;
+            quantity: number;
+            unit?: string;
+            /** @description Unpriced: some units have no purchase price on record. */
+            unpriced?: boolean;
+        };
+        "internal_handlers.FinanceService": {
+            count: number;
+            name: string;
+            period: string;
+            total: number;
+            tp: string;
+            unpaid?: number;
+            vet?: string;
+            /** @description VetName is empty when the account is unknown. */
+            vetName?: string;
+        };
+        "internal_handlers.FinanceStats": {
+            /** @description ByMonth: periods are months; days for up to 62 days. */
+            byMonth?: boolean;
+            costs: components["schemas"]["internal_handlers.FinanceCost"][];
+            expenses: components["schemas"]["internal_handlers.FinanceExpense"][];
+            from: string;
+            income: components["schemas"]["internal_handlers.FinanceIncome"][];
+            /** @description NewPatients had their first record at the clinic in the period. */
+            newPatients: number;
+            previous: components["schemas"]["internal_handlers.FinanceTotals"];
+            /** @description Previous is the period of the same length right before this one. */
+            previousFrom: string;
+            previousTo: string;
+            products: components["schemas"]["internal_handlers.FinanceProduct"][];
+            services: components["schemas"]["internal_handlers.FinanceService"][];
+            stock: components["schemas"]["internal_handlers.FinanceStock"];
+            to: string;
+            totals: components["schemas"]["internal_handlers.FinanceTotals"];
+        };
+        "internal_handlers.FinanceStock": {
+            cost: number;
+            purchased: number;
+            sale: number;
+            unpriced?: boolean;
+        };
+        "internal_handlers.FinanceTotals": {
+            /** @description Cost of the products sold, used and written off. */
+            cost: number;
+            expenses: number;
+            income: number;
+            patients: number;
+            profit: number;
+            visits: number;
         };
         "internal_handlers.FormField": {
             column: string;
@@ -7091,9 +7433,15 @@ export interface components {
             code: string;
             color: string;
             date?: string;
+            debt?: string;
             died?: boolean;
             diedOn?: string;
             id: string;
+            /**
+             * @description The caller's clinic's last record of the pet and what is unpaid there;
+             *     only in lists and on the owner card.
+             */
+            lastVisit?: string;
             medicalRecords: components["schemas"]["internal_handlers.MedicalRecord"][];
             name: string;
             notes?: string;
@@ -7129,7 +7477,13 @@ export interface components {
             breed: string;
             chip: string;
             color: string;
+            debt?: string;
             id: string;
+            /**
+             * @description The caller's clinic's last record of the pet and what is unpaid there;
+             *     only in lists and on the owner card.
+             */
+            lastVisit?: string;
             name: string;
             ownerName: string;
             ownerPhone: string;
@@ -7225,6 +7579,12 @@ export interface components {
             packUnit?: string;
             /** @description PerKg is how many units a kilogram of body weight needs; 0 = not by weight. */
             perKg?: number;
+            /**
+             * @description Place is where the product is offered: in the shop, in procedures or
+             *     both. Left out, a new product is in both and an old one stays put.
+             * @enum {string}
+             */
+            place?: "both" | "shop" | "procedures";
             /** @description ProcedureName is the clinic's own procedure name (category other). */
             procedureName?: string;
             /** @description Subtype is the vaccine type or the form of the drug; see GET options in the portal. */
@@ -7256,6 +7616,12 @@ export interface components {
             packUnit?: string;
             /** @description PerKg is how many units a kilogram of body weight needs; 0 = not by weight. */
             perKg?: number;
+            /**
+             * @description Place is where the product is offered: in the shop, in procedures or
+             *     both. Left out, a new product is in both and an old one stays put.
+             * @enum {string}
+             */
+            place?: "both" | "shop" | "procedures";
             /** @description ProcedureName is the clinic's own procedure name (category other). */
             procedureName?: string;
             /** @description PurchasePrice of the last delivery; only for staff who manage stock. */
@@ -7798,6 +8164,12 @@ export interface components {
                      */
                     file: string;
                 };
+            };
+        };
+        /** @description Expense */
+        "internal_handlers.ExpenseRequest": {
+            content: {
+                "application/json": components["schemas"]["internal_handlers.ExpenseRequest"];
             };
         };
         /** @description Fields to update */

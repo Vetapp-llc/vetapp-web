@@ -100,3 +100,10 @@ test("a preset's amount comes from one rule, and never from a guess", () => {
   assert.deepEqual(presetDose({}, dosed, "10"), { dose: "0.2", quantity: "2" });
   assert.deepEqual(presetDose({}, product(), ""), { dose: undefined, quantity: "1" });
 });
+
+test("the warehouse list can show what the shop or the procedures offer", () => {
+  const list = [product({ place: "both" }), product({ id: 2, place: "shop" }), product({ id: 3, place: "procedures" })];
+  assert.deepEqual(searchProducts(list, "", "", "shop").map((p) => p.id), [1, 2]);
+  assert.deepEqual(searchProducts(list, "", "", "procedures").map((p) => p.id), [1, 3]);
+  assert.equal(searchProducts(list, "").length, 3);
+});

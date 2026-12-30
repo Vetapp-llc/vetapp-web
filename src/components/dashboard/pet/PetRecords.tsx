@@ -638,7 +638,7 @@ function EditRecordModal({
   const [err, setErr] = useState<string | null>(null);
   const paid = record.phone === "1";
   const currency = useRegister(record.uuid).data?.enabled ? "₽" : "₾";
-  const { data: stock } = useProducts();
+  const { data: stock } = useProducts("procedures");
   const used = record.used?.find((u) => u.source === "clinical");
   const [productId, setProductId] = useState(used?.productId);
   const pickable = !!CATEGORY_BY_TP[record.tp] && !!(stock?.length || used);

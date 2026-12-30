@@ -121,7 +121,7 @@ export function ProcedureTab({
   const { data: forms } = useProcedureForms(species);
   const { data: staff } = useStaff();
   const { data: catalog } = usePrices();
-  const { data: stock, refetch: refetchStock } = useProducts();
+  const { data: stock, refetch: refetchStock } = useProducts("procedures");
   const inStock = (id: number | undefined) => stock?.find((p) => p.id === id);
   const priceCategory = PRICE_CATEGORY[tp];
   const prices = catalog?.filter(x=>matchesSpecies(x,species)&&(!x.catalog||!priceCategory||x.catalog.category==="drug"||x.catalog.category===priceCategory));

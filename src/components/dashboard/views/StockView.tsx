@@ -4,12 +4,12 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
-import type { StockCategory, StockProduct } from "@/lib/types/api";
+import type { StockCategory, StockPlace, StockProduct } from "@/lib/types/api";
 import { useProductHistory, useProducts } from "@/lib/hooks/useClinicFeatures";
 import { useProcedureForms } from "@/lib/hooks/useProcedureData";
 import { drugColumns } from "@/lib/utils/drugColumns";
 import {
-  PRODUCT_KINDS, STOCK_CATEGORIES, ean13, generateBarcode, kindLabel, packUnits, parseQuantity, searchProducts, stockErrorText, unitCost,
+  PRODUCT_KINDS, STOCK_CATEGORIES, STOCK_PLACES, ean13, generateBarcode, kindLabel, packUnits, parseQuantity, searchProducts, stockErrorText, unitCost,
 } from "@/lib/utils/stock";
 import { Button, Card, ConfirmButton, Empty, Field, Modal, Notice, PageTitle, inputClass } from "@/components/ui/kit";
 import { Tabs } from "../pages/PageChrome";
@@ -85,6 +85,11 @@ function useChange(onDone?: () => void) {
   return { busy, error, run };
 }
 
+/** What a product is for; one only the shop sells is for no procedure. */
+function categoryLabel(p: Pick<StockProduct, "category" | "place">, t: ReturnType<typeof useTranslations<"stock">>) {
+  return p.category === "other" && p.place === "shop" ? t("otherProduct") : t(p.category);
+}
+
 /** Rows drawn at a time; the search looks through all of them. */
 const PAGE = 100;
 
@@ -93,12 +98,13 @@ function ProductList({ products, currency, open }: { products: StockProduct[]; c
   const { amount, inPacks } = useQuantityText();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<StockCategory | "">("");
+  const [place, setPlace] = useState<"" | "shop" | "procedures">("");
   const [filter, setFilter] = useState<Filter>("all");
   const [shown, setShown] = useState(PAGE);
   const { error, run } = useChange();
   const low = products.filter((p) => p.low);
   const expiring = products.filter((p) => p.expiring);
-  const rows = searchProducts(filter === "low" ? low : filter === "expiring" ? expiring : products, query, category);
+  const rows = searchProducts(filter === "low" ? low : filter === "expiring" ? expiring : products, query, category, place || undefined);
   const filters: [Filter, string, number][] = [["all", t("filterAll"), products.length], ["low", t("filterLow"), low.length], ["expiring", t("filterExpiring"), expiring.length]];
 
   if (!products.length) return <Empty>{t("empty")}</Empty>;
@@ -110,6 +116,11 @@ function ProductList({ products, currency, open }: { products: StockProduct[]; c
         <select className={`${inputClass} !mt-0 sm:!w-60`} aria-label={t("procedureType")} value={category} onChange={(e) => setCategory(e.target.value as StockCategory | "")}>
           <option value="">{t("allCategories")}</option>
           {STOCK_CATEGORIES.map((c) => <option key={c} value={c}>{t(c)}</option>)}
+        </select>
+        <select className={`${inputClass} !mt-0 sm:!w-52`} aria-label={t("place")} value={place} onChange={(e) => setPlace(e.target.value as typeof place)}>
+          <option value="">{t("allPlaces")}</option>
+          <option value="shop">{t("placeShop")}</option>
+          <option value="procedures">{t("placeProcedures")}</option>
         </select>
         <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 text-xs font-semibold">
           {filters.map(([id, text, count]) => (
@@ -131,7 +142,8 @@ function ProductList({ products, currency, open }: { products: StockProduct[]; c
                 <tr key={p.id} className="border-t border-gray-100 align-top max-xl:flex max-xl:flex-wrap max-xl:py-2 [&>td]:py-3 [&>td]:pr-4 max-xl:[&>td]:py-1">
                   <td className="min-w-48 max-xl:w-full">
                     <button type="button" onClick={() => open({ kind: "history", product: p })} className="text-left font-semibold text-primary-dark hover:text-primary hover:underline cursor-pointer">{p.name}</button>
-                    <span className="block text-xs text-foreground-muted">{[p.manufacturer, t(p.category), p.procedureName || kindLabel(p.subtype, t)].filter(Boolean).join(" · ")}</span>
+                    <span className="block text-xs text-foreground-muted">{[p.manufacturer, categoryLabel(p, t), p.procedureName || kindLabel(p.subtype, t)].filter(Boolean).join(" · ")}</span>
+                    {p.place !== "both" && <span className={`${badge} mt-1 inline-block bg-slate-100 text-slate-700`}>{t(p.place === "shop" ? "onlyShop" : "onlyProcedures")}</span>}
                   </td>
                   <td className="whitespace-nowrap">
                     <span className={`font-bold tabular-nums ${p.low ? "text-red-700" : "text-primary-dark"}`}>{amount(p.quantity, p.unit)}</span>
@@ -179,7 +191,7 @@ function ExpiredList({ products, open }: { products: StockProduct[]; open: (d: D
           <li key={p.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3 text-sm">
             <div className="min-w-48 flex-1">
               <p className="font-semibold text-primary-dark">{p.name}</p>
-              <p className="text-xs text-foreground-muted">{[p.manufacturer, t(p.category)].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs text-foreground-muted">{[p.manufacturer, categoryLabel(p, t)].filter(Boolean).join(" · ")}</p>
             </div>
             <p className="text-red-700">{t("expiredOn")}: <b className="tabular-nums">{p.expiredOn}</b></p>
             <p className="font-bold tabular-nums text-primary-dark sm:w-24 sm:text-right">{amount(p.expiredQuantity, p.unit)}</p>
@@ -309,6 +321,8 @@ function ProductForm({ product, products, currency, onClose, onReceive }: {
   const v = useTranslations("visit");
   const { busy, error, run } = useChange(onClose);
   const [category, setCategory] = useState<StockCategory | "">(product?.category ?? "");
+  const [place, setPlace] = useState<StockPlace>(product?.place ?? "both");
+  const shopOnly = place === "shop";
   const [f, setF] = useState({
     subtype: product?.subtype ?? "", procedureName: product?.procedureName ?? "", name: product?.name ?? "", manufacturer: product?.manufacturer ?? "",
     unit: product?.unit ?? "", hasPacks: !!product?.packUnit, packUnit: product?.packUnit ?? "", packSize: product?.packUnit ? String(product.packSize) : "",
@@ -322,17 +336,17 @@ function ProductForm({ product, products, currency, onClose, onReceive }: {
   const packs = f.hasPacks && !!f.packUnit.trim() && !!size && size !== 1;
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const existing = !product && !!f.name.trim() && products.find((p) => p.category === category && p.subtype === f.subtype && same(p.name, f.name) && same(p.manufacturer, f.manufacturer) && (!f.unit || p.unit === f.unit));
-  const perKg = !f.perKg.trim() || (/^\d{1,5}([.,]\d{1,3})?$/.test(f.perKg.trim()) && Number(f.perKg.replace(",", ".")) > 0);
+  const perKg = shopOnly || !f.perKg.trim() || (/^\d{1,5}([.,]\d{1,3})?$/.test(f.perKg.trim()) && Number(f.perKg.replace(",", ".")) > 0);
   const minimum = /^\d{1,6}([.,]\d{1,3})?$/.test(f.minQuantity.trim());
-  const ready = !!category && (!kinds.length || kinds.includes(f.subtype)) && (category !== "other" || !!f.procedureName.trim()) && !!f.name.trim() && !!f.manufacturer.trim() && !!f.unit.trim()
+  const ready = !!category && (!kinds.length || kinds.includes(f.subtype)) && (category !== "other" || shopOnly || !!f.procedureName.trim()) && !!f.name.trim() && !!f.manufacturer.trim() && !!f.unit.trim()
     && (!f.hasPacks || packs) && MONEY.test(money(f.unitPrice)) && minimum && perKg && /^\d{1,4}$/.test(f.warnDays) && Number(f.warnDays) <= 3650
     && /^[0-9A-Za-z._/+-]*$/.test(f.barcode.trim()) && (!!product || receiptReady(receipt, packs && receipt.byPacks, category));
 
   const save = () => {
     const fields = {
-      category, subtype: f.subtype, procedureName: f.procedureName.trim(), name: f.name.trim(), manufacturer: f.manufacturer.trim(), barcode: f.barcode.trim(),
+      place, category, subtype: f.subtype, procedureName: f.procedureName.trim(), name: f.name.trim(), manufacturer: f.manufacturer.trim(), barcode: f.barcode.trim(),
       unit: f.unit.trim(), packUnit: packs ? f.packUnit.trim() : "", packSize: packs ? size : 1,
-      minQuantity: Number(f.minQuantity.trim().replace(",", ".")), warnDays: Number(f.warnDays), perKg: Number(f.perKg.trim().replace(",", ".")), unitPrice: money(f.unitPrice),
+      minQuantity: Number(f.minQuantity.trim().replace(",", ".")), warnDays: Number(f.warnDays), perKg: Number(f.perKg.trim().replace(",", ".")) || 0, unitPrice: money(f.unitPrice),
     };
     void run(product ? "PUT" : "POST", product ? `/shop/products/${product.id}` : "/shop/products",
       product ? fields : { ...fields, receipt: receiptBody(receipt, packs && receipt.byPacks) });
@@ -343,10 +357,21 @@ function ProductForm({ product, products, currency, onClose, onReceive }: {
   return (
     <Modal open wide title={t(product ? "editProduct" : "addProduct")} onClose={onClose}>
       <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (ready && !existing) save(); }}>
-        <Field label={<Req>{t("procedureType")}</Req>}>
+        <fieldset>
+          <legend className="mb-2 text-sm font-bold text-primary-dark">{t("place")}</legend>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {STOCK_PLACES.map((p) => (
+              <label key={p} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold text-primary-dark ${place === p ? "border-primary bg-primary/[0.06]" : "border-gray-200"}`}>
+                <input type="radio" name="place" className="h-4 w-4 shrink-0 accent-primary" checked={place === p} onChange={() => setPlace(p)} />
+                {t(p === "both" ? "placeBoth" : p === "shop" ? "placeShop" : "placeProcedures")}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <Field label={<Req>{t(shopOnly ? "productType" : "procedureType")}</Req>}>
           <select autoFocus={!product} className={inputClass} value={category} onChange={(e) => { setCategory(e.target.value as StockCategory); set({ subtype: "", procedureName: "" }); }}>
             <option value="" disabled>—</option>
-            {STOCK_CATEGORIES.map((c) => <option key={c} value={c}>{t(c)}</option>)}
+            {STOCK_CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel({ category: c, place }, t)}</option>)}
           </select>
         </Field>
         {category && <>
@@ -359,7 +384,7 @@ function ProductForm({ product, products, currency, onClose, onReceive }: {
                 </select>
               </Field>
             )}
-            {category === "other" && (
+            {category === "other" && !shopOnly && (
               <Field label={<Req>{t("procedureName")}</Req>} className="sm:col-span-2">
                 <input className={inputClass} maxLength={100} value={f.procedureName} onChange={(e) => set({ procedureName: e.target.value })} />
               </Field>
@@ -395,9 +420,9 @@ function ProductForm({ product, products, currency, onClose, onReceive }: {
                   <input className={inputClass} inputMode="decimal" placeholder={t("packHint")} value={f.packSize} onChange={(e) => set({ packSize: e.target.value })} />
                 </Field>
               </>}
-              <Field label={t("perKg", { unit: unitName })}>
+              {!shopOnly && <Field label={t("perKg", { unit: unitName })}>
                 <input className={`${inputClass} ${perKg ? "" : "border-red-400"}`} inputMode="decimal" placeholder={t("perKgHint")} title={t("perKgHint")} value={f.perKg} onChange={(e) => set({ perKg: e.target.value })} />
-              </Field>
+              </Field>}
             </Section>
             {!product && <ReceiptFields value={receipt} set={setReceipt} unit={f.unit} packUnit={packs ? f.packUnit : ""} packSize={size ?? 1} category={category} currency={currency} />}
             <Section title={t("sectionPrices")}>

@@ -303,7 +303,7 @@ export function VisitBuilder({
   const { amount } = useQuantityText();
   const locale = useLocale();
   const queryClient = useQueryClient();
-  const { data: stock } = useProducts();
+  const { data: stock } = useProducts("procedures");
 
   const { data: forms, isLoading: formsLoading } = useProcedureForms(speciesKey(species));
   const { data: catalog, isLoading: pricesLoading } = useClinicPrices();
@@ -1084,7 +1084,7 @@ function ProcedureCard({ weight, currency, proc, form, date, expanded, onToggle,
   const issue = detailIssue(proc.values, date);
   const ts = useTranslations("stock");
   const { amount } = useQuantityText();
-  const { data: stock } = useProducts();
+  const { data: stock } = useProducts("procedures");
   const category = CATEGORY_BY_TP[proc.tp];
   const product = stock?.find((p) => p.id === proc.productId);
   // The picked product already says which kind it is: no need for the empty lists.

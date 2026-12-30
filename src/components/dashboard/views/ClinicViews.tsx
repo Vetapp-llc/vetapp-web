@@ -1,5 +1,6 @@
 "use client";
-import { StockPicker, useQuantityText } from "../StockPicker";
+import { SearchAdd } from "../SearchAdd";
+import { StockPicker, useQuantityText, useStockItems } from "../StockPicker";
 import { stockErrorText } from "@/lib/utils/stock";
 
 import { TeamPanel, MyProfile } from "./TeamPanel";
@@ -58,10 +59,13 @@ export function ShopView() {
   const [page, setPage] = useState(1);
   const access = usePermissions();
   const { data, isLoading } = useSales(from, to, page, access.sales);
-  const { data: products } = useProducts();
+  const { data: products } = useProducts("shop");
   const [editing, setEditing] = useState<Sale | null>(null);
-  const [realizing, setRealizing] = useState(false);
+  /** The sale form: with the product found in the search, or empty. */
+  const [realizing, setRealizing] = useState<{ product?: Product }>();
   const { err, run } = useError();
+  const stockItems = useStockItems();
+  const ts = useTranslations("stock");
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["shop"] });
     qc.invalidateQueries({ queryKey: ["shop-products"] });
@@ -70,10 +74,18 @@ export function ShopView() {
   return (
     <div>
       <PageTitle actions={<>
-        {access.sales && <Button disabled={!register.data || register.isError || register.data.enabled} onClick={() => setRealizing(true)}>{t("realize")}</Button>}
+        {access.sales && <Button disabled={!register.data || register.isError || register.data.enabled} onClick={() => setRealizing({})}>{t("realize")}</Button>}
       </>}>{t("shop")}</PageTitle>
       {register.data?.enabled && <Notice kind="info">{tf("servicesOnly")}</Notice>}
       {err && <Notice>{err}</Notice>}
+      {access.sales && register.data && !register.data.enabled && (
+        <Card className="mb-4">
+          {products && !products.length ? <p className="text-sm text-foreground-muted">{t("noProducts")}</p> : (
+            <SearchAdd items={stockItems(products, "₾", (product) => setRealizing({ product }))} loading={!products}
+              label={t("sellProduct")} placeholder={ts("search")} hint={t("findProductHint")} />
+          )}
+        </Card>
+      )}
 
       {!access.sales ? null : register.data?.enabled ? <FiscalLedger /> : (
         <>
@@ -127,16 +139,16 @@ export function ShopView() {
         </>
       )}
       {editing && <SaleModal sale={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
-      {realizing && <RealizeModal products={products ?? []} onClose={() => setRealizing(false)} onSaved={() => { setRealizing(false); refresh(); }} />}
+      {realizing && <RealizeModal products={products ?? []} initial={realizing.product?.id} onClose={() => setRealizing(undefined)} onSaved={() => { setRealizing(undefined); refresh(); }} />}
     </div>
   );
 }
 
-function RealizeModal({ products, onClose, onSaved }: { products: Product[]; onClose: () => void; onSaved: () => void }) {
+function RealizeModal({ products, initial = 0, onClose, onSaved }: { products: Product[]; initial?: number; onClose: () => void; onSaved: () => void }) {
   const t = useTranslations("features");
   const ts = useTranslations("stock");
   const { amount } = useQuantityText();
-  const [productId, setProductId] = useState(0);
+  const [productId, setProductId] = useState(initial);
   const [quantity, setQuantity] = useState("1");
   const [date, setDate] = useState(todayGeorgia());
   const [method, setMethod] = useState<"cash" | "card">("cash");

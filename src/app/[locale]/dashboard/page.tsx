@@ -1,11 +1,13 @@
 "use client";
-import {ClinicLedger} from "@/components/dashboard/views/ClinicLedger";
+import { RemindersView } from "@/components/dashboard/views/RemindersView";
+import { ExpensesView } from "@/components/dashboard/views/ExpensesView";
+import { PatientsView } from "@/components/dashboard/views/PatientsView";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { usePets, useOwners, useClinicStats } from "@/lib/hooks/useClinicData";
 import type { PetListItem, Owner } from "@/lib/types/api";
-import { StatsTab } from "@/components/dashboard/StatsTab";
+import { StatsTab } from "@/components/dashboard/stats/StatsTab";
 import { TodayPatients } from "@/components/dashboard/TodayPatients";
 import { AdminGate } from "@/components/dashboard/AdminGate";
 import { AdminDashboard } from "@/components/dashboard/AdminDashboard";
@@ -33,198 +35,6 @@ function OwnerPetNames({ names }: { names?: string[] }) {
       <span className="truncate">{shown.join(", ")}</span>
       {names.length > shown.length && <span className="shrink-0 text-foreground-muted/50">+{names.length - shown.length}</span>}
     </p>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════
-   ─── TAB: PETS (real data) ───
-   ═══════════════════════════════════════════════════════ */
-function PetsTab({ onViewPet }: { onViewPet: (id: string) => void }) {
-  const t = useTranslations("clinic");
-  const locale = useLocale();
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const { data, isLoading } = usePets(page, 20, debouncedSearch);
-
-  return (
-    <div>
-      {/* Search */}
-      <div className="mb-5">
-        <div className="relative">
-          <svg className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-muted/40" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
-          </svg>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("searchPets")}
-            className="w-full rounded-2xl border border-border/40 bg-white pl-11 pr-4 py-3 text-sm text-primary-dark shadow-[0_2px_12px_rgba(0,0,0,0.04)] outline-none transition-all placeholder:text-foreground-muted/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
-          />
-        </div>
-      </div>
-
-      {/* Loading */}
-      {isLoading && (
-        <div className="space-y-2">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="animate-pulse rounded-xl bg-white p-4">
-              <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-xl bg-gray-100" />
-                <div className="flex-1 space-y-2">
-                  <div className="h-4 w-32 rounded bg-gray-100" />
-                  <div className="h-3 w-48 rounded bg-gray-100" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Results */}
-      {data && (
-        <>
-          <p className="mb-3 text-xs text-foreground-muted/50">
-            {t("totalResults", { count: data.total })}
-          </p>
-          <div className="space-y-2">
-            {data.data.map((pet: PetListItem) => (
-              <button
-                key={pet.id}
-                onClick={() => onViewPet(String(pet.id))}
-                className="group w-full rounded-xl bg-white p-4 text-left shadow-[0_1px_4px_rgba(0,0,0,0.04)] transition-all hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)] cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary text-lg transition-colors group-hover:bg-primary group-hover:text-white">
-                    {pet.species.toLowerCase().includes("ძაღლ") || pet.species.toLowerCase() === "dog" ? "🐕" : pet.species.toLowerCase().includes("კატ") || pet.species.toLowerCase() === "cat" ? "🐈" : "🐾"}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-primary-dark">{pet.name}</p>
-                    <p className="text-xs text-foreground-muted/50 truncate">
-                      {localizeSpeciesValue(pet.species, locale)}
-                      {pet.breed ? ` · ${pet.breed}` : ""}
-                      {pet.sex ? ` · ${localizeSex(pet.sex, locale)}` : ""}
-                      {pet.chip ? ` · ${pet.chip}` : ""}
-                    </p>
-                  </div>
-                  <div className="hidden sm:block text-right">
-                    <p className="text-xs font-medium text-primary-dark">{pet.ownerName}</p>
-                    <p className="text-xs text-foreground-muted/40">{pet.ownerPhone}</p>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-          <Pagination page={data.page} totalPages={data.totalPages} onPageChange={setPage} />
-        </>
-      )}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════
-   ─── TAB: OWNERS (real data) ───
-   ═══════════════════════════════════════════════════════ */
-function OwnersTab({ onViewOwner }: { onViewOwner: (personalId: string) => void }) {
-  const t = useTranslations("clinic");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const { data, isLoading } = useOwners(page, 20, debouncedSearch);
-
-  return (
-    <div>
-      {/* Search */}
-      <div className="mb-5">
-        <div className="relative">
-          <svg className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-muted/40" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
-          </svg>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("searchOwners")}
-            className="w-full rounded-2xl border border-border/40 bg-white pl-11 pr-4 py-3 text-sm text-primary-dark shadow-[0_2px_12px_rgba(0,0,0,0.04)] outline-none transition-all placeholder:text-foreground-muted/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
-          />
-        </div>
-      </div>
-
-      {/* Loading */}
-      {isLoading && (
-        <div className="space-y-2">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="animate-pulse rounded-xl bg-white p-4">
-              <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-xl bg-gray-100" />
-                <div className="flex-1 space-y-2">
-                  <div className="h-4 w-32 rounded bg-gray-100" />
-                  <div className="h-3 w-48 rounded bg-gray-100" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Results */}
-      {data && (
-        <>
-          <p className="mb-3 text-xs text-foreground-muted/50">
-            {t("totalResults", { count: data.total })}
-          </p>
-          <div className="space-y-2">
-            {data.data.map((owner: Owner) => (
-              <button
-                key={owner.personalId}
-                onClick={() => onViewOwner(owner.personalId)}
-                className="group w-full rounded-xl bg-white p-4 text-left shadow-[0_1px_4px_rgba(0,0,0,0.04)] transition-all hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)] cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-white">
-                    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
-                      <circle cx="12" cy="7" r="4" />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-primary-dark">{owner.name}</p>
-                    <OwnerPetNames names={owner.petNames} />
-                    <p className="text-xs text-foreground-muted/50 truncate">
-                      {owner.phone ? `${owner.phone}` : ""}
-                      {owner.email ? ` · ${owner.email}` : ""}
-                    </p>
-                  </div>
-                  <span className="rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
-                    {owner.petCount} {owner.petCount === 1 ? t("pet") : t("petsPlural")}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-          <Pagination page={data.page} totalPages={data.totalPages} onPageChange={setPage} />
-        </>
-      )}
-    </div>
   );
 }
 
@@ -389,42 +199,6 @@ function SearchTab({ onViewOwner, onViewPet, onAdd }: { onViewOwner: (personalId
 
       {/* Who the clinic saw that day; hidden while search results are shown */}
       {!searched && <TodayPatients onViewPet={onViewPet} onViewOwner={onViewOwner} />}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════
-   ─── TAB: PETS & OWNERS (one menu item, two sub-tabs) ───
-   ═══════════════════════════════════════════════════════ */
-function PatientsTab({ onViewPet, onViewOwner }: { onViewPet: (id: string) => void; onViewOwner: (personalId: string) => void }) {
-  const t = useTranslations("clinic");
-  const [tab, setTab] = useState<"pets" | "owners">("pets");
-  const tabs = [
-    { id: "pets" as const, label: t("petsTab") },
-    { id: "owners" as const, label: t("ownersTab") },
-  ];
-
-  return (
-    <div>
-      <div role="tablist" aria-label={t("patientsTab")} className="mb-5 inline-flex rounded-xl bg-gray-100 p-1">
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            onClick={() => setTab(item.id)}
-            className={`rounded-lg px-4 py-1.5 text-sm transition-all cursor-pointer ${
-              tab === item.id
-                ? "bg-white font-semibold text-primary shadow-sm"
-                : "text-foreground-muted hover:text-primary-dark"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      {tab === "pets" ? <PetsTab onViewPet={onViewPet} /> : <OwnersTab onViewOwner={onViewOwner} />}
     </div>
   );
 }
@@ -842,14 +616,14 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className={`mx-auto px-4 py-6 sm:px-6 ${view === "home" ? "max-w-[1680px]" : view === "stock" ? "max-w-6xl" : "max-w-4xl"}`}>
+    <div className={`mx-auto px-4 py-6 sm:px-6 ${view === "home" || view === "patients" ? "max-w-[1680px]" : ["stock", "stats", "expenses"].includes(view) ? "max-w-6xl" : "max-w-4xl"}`}>
       {/* Back Button */}
       {view !== "home" && <BackButton onClick={goHome} />}
 
       {/* View Content */}
       {view === "home" && <SearchTab onViewOwner={openOwnerModal} onViewPet={openPetModal} onAdd={openAddModal} />}
       {view === "stats" && <AdminGate><StatsTab /></AdminGate>}
-      {view === "patients" && <PatientsTab onViewPet={openPetModal} onViewOwner={openOwnerModal} />}
+      {view === "patients" && <PatientsView />}
       {view === "stock" && <StockView />}
       {view === "shop" && <ShopView />}
       {view === "templates" && <TemplatesView />}
@@ -867,7 +641,8 @@ export default function DashboardPage() {
           <AccountView />
         </>
       )}
-      {(view==="expenses"||view==="reminders")&&<ClinicLedger key={view} view={view}/>}
+      {view === "expenses" && <ExpensesView />}
+      {view === "reminders" && <RemindersView />}
       {view === "help" && (
         <section className="space-y-3 rounded-2xl bg-white p-6 text-sm leading-relaxed text-foreground-muted">
           <h1 className="text-lg font-bold text-primary-dark">{tm(view)}</h1>

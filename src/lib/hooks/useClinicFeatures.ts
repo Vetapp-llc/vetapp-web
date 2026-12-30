@@ -1,8 +1,9 @@
+import {useCallback} from "react";
 import {getStoredSession} from "@/lib/utils/session";
 import {useBranch,branchCatalog} from "./useBranch";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiRequest, qs } from "@/lib/api/request";
-import type { PaginatedResponse, StockHistoryRow, StockProduct, StockReport } from "@/lib/types/api";
+import type { ExpenseRow, FinanceStats, PaginatedResponse, StockHistoryRow, StockProduct, StockReport } from "@/lib/types/api";
 
 // Hooks for the clinic features added for PHP parity. Shapes mirror the
 // Go handlers' JSON; column names are the legacy `vaccination` columns.
@@ -127,7 +128,7 @@ export function useInvalidatePet() {
     qc.invalidateQueries({ queryKey: ["clinic-pet", petId] });
     qc.invalidateQueries({ queryKey: ["pet-files",petId] });
     qc.invalidateQueries({queryKey:["shop-products"]});
-    for (const key of ["owner-unpaid", "clinic-owner", "day-procedures", "visit-queue"]) qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ["owner-unpaid", "clinic-pets", "clinic-owner", "day-procedures", "visit-queue"]) qc.invalidateQueries({ queryKey: [key] });
     qc.invalidateQueries({ queryKey: ["clinic-daily-stats"] });
   };
 }
@@ -195,9 +196,36 @@ export function useSales(from: string, to: string, page: number, enabled = true)
   });
 }
 
-export function useProducts() {
+/** The warehouse: all of it, or what it offers in the shop or in procedures. */
+export function useProducts(place?: "shop" | "procedures") {
   const branch=useBranch();
-  return useQuery<Product[]>({ queryKey: ["shop-products", branch], queryFn: () => GET("/shop/products") });
+  return useQuery<Product[]>({
+    queryKey: ["shop-products", branch],
+    queryFn: () => GET("/shop/products"),
+    select: useCallback((rows: Product[]) => (place ? rows.filter((p) => p.place === "both" || p.place === place) : rows), [place]),
+  });
+}
+
+/** Expenses that fall in a period; monthly ones in each of its months. */
+export function useExpenses(from: string, to: string) {
+  const branch=useBranch();
+  return useQuery<ExpenseRow[]>({
+    queryKey: ["expenses", branch, from, to],
+    queryFn: () => GET(`/expenses${qs({ from, to })}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Income, expenses and profit of a period. Always read again: every sale changes it. */
+export function useFinance(from: string, to: string) {
+  const branch=useBranch();
+  return useQuery<FinanceStats>({
+    queryKey: ["clinic-finance", branch, from, to],
+    queryFn: () => GET(`/stats/clinic/finance${qs({ from, to })}`),
+    enabled: !!from && !!to && from <= to,
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useStockReport(from: string, to: string, reason = "") {

@@ -7,16 +7,16 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { ApiError, apiRequest } from "@/lib/api/request";
 import type { OwnerWithPets } from "@/lib/types/api";
 import { useOwnerDetail } from "@/lib/hooks/useClinicData";
-import { useInvalidatePet, useOwnerUnpaid, usePermissions, usePetProcedures, useUnpaidProcedures, type ProcedureRow } from "@/lib/hooks/useClinicFeatures";
-import { localizeProcedureType, localizeSex, localizeSpeciesValue, speciesEmoji } from "@/lib/utils/localize";
-import { ageParts, petHref, visitHref } from "@/lib/utils/routes";
+import { useInvalidatePet, useOwnerUnpaid, usePermissions, type ProcedureRow } from "@/lib/hooks/useClinicFeatures";
+import { localizeProcedureType, speciesEmoji } from "@/lib/utils/localize";
+import { petHref } from "@/lib/utils/routes";
 import { Notice } from "@/components/ui/kit";
 import { PageHeader, PhoneLink, Skeleton, pageCard, sectionTitle } from "./PageChrome";
-import { useRegister } from "../FiscalCheckout";
 import { useBranch } from "@/lib/hooks/useBranch";
 import { PayUnpaidModal } from "../pet/PetRecords";
+import { PetTile, cardGrid } from "../PetTile";
 
-type OwnerPet = { id: string; name: string; species: string; breed: string; sex: string; chip: string; birth?: string | null; color: string };
+type OwnerPet = OwnerWithPets["pets"][number];
 
 const readOnly = "mt-1.5 flex min-h-[42px] w-full items-center rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 py-2 text-sm text-primary-dark";
 const field = "mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-primary-dark transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15 disabled:bg-gray-50/70 disabled:text-foreground-muted";
@@ -83,8 +83,8 @@ export function OwnerPage({ personalId }: { personalId: string }) {
       {pets.length === 0 ? (
         <div className={`${pageCard} p-10 text-center text-sm text-foreground-muted`}>{t("noPets")}</div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {pets.map((p) => <PetTile key={p.id} pet={p} ownerId={personalId} />)}
+        <div className={cardGrid}>
+          {pets.map((p) => <PetTile key={p.id} pet={p} ownerProof={personalId} />)}
         </div>
       )}
     </div>
@@ -444,46 +444,5 @@ function OwnerSummary({ owner }: { owner: OwnerWithPets }) {
       </div>
       {paying && payingItems && <PayUnpaidModal petId={paying} items={payingItems} locale={locale} onClose={close} onPaid={close} />}
     </section>
-  );
-}
-
-function PetTile({ pet, ownerId }: { pet: OwnerPet; ownerId: string }) {
-  const t = useTranslations("pages");
-  const tc = useTranslations("clinic");
-  const locale = useLocale();
-  const { data: records } = usePetProcedures(pet.id);
-  const currency = useRegister().data?.enabled ? "₽" : "₾";
-  const { data: unpaid } = useUnpaidProcedures(pet.id);
-  const age = ageParts(pet.birth);
-  const last = records?.data?.[0]?.date;
-  const debt = round2((unpaid?.data ?? []).reduce((s, r) => s + (parseFloat(r.price) || 0), 0));
-
-  return (
-    <article className={`${pageCard} group flex flex-col p-4 transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]`}>
-      <Link href={petHref(pet.id, ownerId)} className="flex items-start gap-3">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/[0.07] text-3xl transition-colors group-hover:bg-primary/[0.12]">
-          {speciesEmoji(pet.species)}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-lg font-bold text-primary-dark group-hover:text-primary">{pet.name}</p>
-          <p className="truncate text-xs text-foreground-muted">
-            {[localizeSpeciesValue(pet.species, locale), pet.breed, pet.sex ? localizeSex(pet.sex, locale) : "", age ? t("ageShort", { y: age.y, m: age.m }) : ""].filter(Boolean).join(" · ")}
-          </p>
-          {pet.chip && <p className="mt-0.5 truncate text-xs text-foreground-muted/70">{tc("chip")}: {pet.chip}</p>}
-        </div>
-      </Link>
-      <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
-        <span className="rounded-full bg-gray-50 px-2.5 py-1 text-foreground-muted ring-1 ring-gray-100">{t("lastVisit")}: <b className="text-primary-dark">{last || "—"}</b></span>
-        {debt > 0 && <span className="rounded-full bg-red-50 px-2.5 py-1 font-semibold text-red-700 ring-1 ring-red-100">{t("debt")}: {debt} {currency}</span>}
-      </div>
-      <div className="mt-3 flex gap-2 border-t border-gray-100 pt-3">
-        <Link href={petHref(pet.id, ownerId)} className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-center text-sm font-semibold text-primary-dark transition-colors hover:bg-gray-50">
-          {t("openCard")}
-        </Link>
-        <Link href={visitHref(pet.id, ownerId)} className="flex-1 rounded-xl bg-primary px-3 py-2 text-center text-sm font-semibold text-white transition-colors hover:bg-primary/90">
-          + {tc("newVisit")}
-        </Link>
-      </div>
-    </article>
   );
 }

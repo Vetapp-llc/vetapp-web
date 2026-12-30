@@ -140,7 +140,7 @@ export function UnlockPanel({ status }: { status: AdminModeStatus }) {
         </div>
       ) : (
         <div className="mt-5">
-          <p className="mb-2 text-center text-xs text-foreground-muted">{t("sentTo", { to: sentTo })}</p>
+          {sentTo && <p className="mb-2 text-center text-xs text-foreground-muted">{t("sentTo", { to: sentTo })}</p>}
           <input
             ref={inputRef}
             value={code}

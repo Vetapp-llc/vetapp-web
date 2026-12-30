@@ -144,8 +144,15 @@ type RawProduct = Schemas["internal_handlers.ProductResponse"];
 /** A warehouse product. The purchase price is there only for staff who manage stock. */
 export type StockProduct = Required<Omit<RawProduct, "purchasePrice">> & Pick<RawProduct, "purchasePrice">;
 export type StockCategory = StockProduct["category"];
+/** Where a product is offered. */
+export type StockPlace = StockProduct["place"];
 export type StockReport = Schemas["internal_handlers.StockReportResponse"];
 export type StockHistoryRow = Schemas["internal_handlers.StockHistoryRow"];
+
+// Money
+export type ExpenseRow = Required<Schemas["internal_handlers.ExpenseRow"]>;
+export type ExpenseCategory = ExpenseRow["category"];
+export type FinanceStats = Schemas["internal_handlers.FinanceStats"];
 
 // Reception
 type RawQueueItem = Schemas["internal_handlers.QueueItem"];

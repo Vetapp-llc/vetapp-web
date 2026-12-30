@@ -1,7 +1,7 @@
 "use client";
 import { getStoredSession } from "@/lib/utils/session";
 import { useBranch } from "@/lib/hooks/useBranch";
-import { AlertAction } from "@/components/dashboard/Operations";
+import { ArrivedButton } from "@/components/dashboard/Reception";
 
 import { useRouter } from "@/i18n/navigation";
 import { visitHref } from "@/lib/utils/routes";
@@ -13,7 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   useAllergies, useCertificate, useAppointments, useSlots, useStaff, usePrices, type CertTreatment, type Appointment,
 } from "@/lib/hooks/useClinicFeatures";
-import { Button, ConfirmButton, Empty, Field, Modal, Notice, RowActions, inputClass } from "@/components/ui/kit";
+import { AutoTextarea, Button, ConfirmButton, Empty, Field, Modal, Notice, RowActions, inputClass } from "@/components/ui/kit";
 import { useRegister } from "../FiscalCheckout";
 import { PrintableDocument } from "@/components/ui/printable-document";
 
@@ -424,15 +424,15 @@ export function BookAppointmentModal({
               <input className={inputClass} placeholder={t("operationName")} value={customName} onChange={(e) => setCustomName(e.target.value)} />
             )}
           </Field>
-          <Field label={t("price")}><input className={inputClass} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-          <Field label={t("date")}><input type="date" className={inputClass} min={todayGeorgia()} value={date} onChange={(e) => { setDate(e.target.value); setTime(""); }} /></Field>
           <Field label={t("vet")+(needsVet?" *":"")}>
             <select className={inputClass} value={vet} onChange={(e) => { setVet(e.target.value); setTime(""); }}>
               <option value="">{allowed?.length||branch?"—":t("you")}</option>
               {(staff ?? []).filter(s=>(!branch||!s.branches?.length||s.branches.includes(branch))&&(!allowed?.length||allowed.includes(s.id))).map((s) => <option key={s.id} value={String(s.id)}>{s.first_name}</option>)}
             </select>
           </Field>
-          <Field label={t("comment")} className="sm:col-span-2"><input className={inputClass} value={koment} onChange={(e) => setKoment(e.target.value)} /></Field>
+          <Field label={t("date")}><input type="date" className={inputClass} min={todayGeorgia()} value={date} onChange={(e) => { setDate(e.target.value); setTime(""); }} /></Field>
+          <Field label={t("price")}><input className={inputClass} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+          <Field label={t("comment")} className="sm:col-span-2"><AutoTextarea rows={2} value={koment} onChange={(e) => setKoment(e.target.value)} /></Field>
         </div>
         <div>
           <span className="text-[0.625rem] font-semibold uppercase tracking-wider text-foreground-muted/60">{t("time")}</span>
@@ -507,7 +507,7 @@ export function PetAppointments({ petId }: { petId: string }) {
               <RowActions>
                 {a.date === todayGeorgia() && access.procedures && String(getStoredSession()?.user.id) === a.vetname &&
                   <Button small disabled={opening} onClick={() => start(a.id)}>{op("startVisit")}</Button>}
-                {access.bookings && <AlertAction kind="waiting" pet={petId} vet={a.vetname} />}
+                {access.bookings && <ArrivedButton booking={a} />}
                 {access.bookings && <><Reschedule booking={a}/><ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => cancel(a.id)}>{t("cancelAppointment")}</ConfirmButton></>}
               </RowActions>
             </li>

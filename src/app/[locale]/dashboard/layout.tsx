@@ -1,6 +1,7 @@
 "use client";
 import { useBranch,changeBranch,readBranchId } from "@/lib/hooks/useBranch";
 import { Alerts } from "@/components/dashboard/Operations";
+import { useWaitingForMe } from "@/components/dashboard/Reception";
 
 import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
@@ -65,7 +66,9 @@ function useMenuItems() {
   const tt = useTranslations("templates");
   const tm = useTranslations("menu");
   const { data: admin } = useAdminMode();
-  const items: { id: ViewId; label: string; icon: React.ReactNode; locked?: boolean }[] = [
+  const tr = useTranslations("reception");
+  const waiting = useWaitingForMe().length;
+  const items: { id: ViewId; label: string; icon: React.ReactNode; locked?: boolean; count?: number; note?: string }[] = [
     {
       id: "appointments",
       label: tm("appointments"),
@@ -89,6 +92,9 @@ function useMenuItems() {
     {
       id: "reminders",
       label: tm("reminders"),
+      // Lights up while someone is in the waiting room.
+      count: waiting,
+      note: waiting ? `${tr("waiting")}: ${waiting}` : undefined,
       icon: <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M4 16h16l-2-3V9a6 6 0 0 0-12 0v4z M10 20h4 M12 2v1" /></svg>,
     },
     {
@@ -135,10 +141,13 @@ function useMenuItems() {
     .map((item) => ({ ...item, locked: ADMIN_VIEWS.has(item.id) && !admin?.unlocked }));
 }
 
-function MenuIcon({ icon, locked }: { icon: React.ReactNode; locked?: boolean }) {
+function MenuIcon({ icon, locked, count = 0 }: { icon: React.ReactNode; locked?: boolean; count?: number }) {
   return (
     <span className="relative shrink-0">
       {icon}
+      {count > 0 && (
+        <span className="absolute -right-1.5 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white motion-safe:animate-pulse">{count}</span>
+      )}
       {locked && (
         <span className="absolute -bottom-1 -right-1.5 flex h-3 w-3 items-center justify-center rounded-full bg-white text-amber-600 [&>svg]:h-2.5 [&>svg]:w-2.5">
           {lockIcon}
@@ -208,8 +217,8 @@ function SideMenu({ expanded, onToggle }: { expanded: boolean; onToggle: () => v
                     : "text-primary-dark/80 hover:bg-gray-100 hover:text-primary-dark"
                 }`}
               >
-                <MenuIcon icon={item.icon} locked={item.locked} />
-                <MenuLabel expanded={expanded} wrap>{item.label}</MenuLabel>
+                <MenuIcon icon={item.icon} locked={item.locked} count={item.count} />
+                <MenuLabel expanded={expanded} wrap>{item.label}{item.note && <span className="block text-xs font-semibold text-red-700">{item.note}</span>}</MenuLabel>
               </button>
             </li>
           );
@@ -284,7 +293,7 @@ function TopMenu({ expanded, onToggle, className = "" }: { expanded: boolean; on
                     : "text-primary-dark/80 hover:bg-gray-100 hover:text-primary-dark"
                 }`}
               >
-                <MenuIcon icon={item.icon} locked={item.locked} />
+                <MenuIcon icon={item.icon} locked={item.locked} count={item.count} />
                 <MenuLabel expanded={expanded}>{item.label}</MenuLabel>
               </button>
             </li>

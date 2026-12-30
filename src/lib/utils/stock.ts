@@ -2,6 +2,7 @@ import type { StockCategory, StockProduct } from "@/lib/types/api";
 import type { ProcedureForm } from "@/lib/hooks/useProcedureData";
 import { ApiError } from "@/lib/api/request";
 import { drugColumns } from "./drugColumns";
+import { presetQuantity } from "./visitQuantity";
 
 /** Warehouse arithmetic and lookups. Quantities have at most three decimals. */
 
@@ -94,21 +95,26 @@ export function searchProducts(products: StockProduct[], query: string, category
   });
 }
 
-/** The one product with this name (and unit, when given), or undefined when it is not certain. */
-export function productByName(products: StockProduct[] | undefined, name: string, unit = ""): StockProduct | undefined {
+/**
+ * The one product with this name (and unit, when given), or undefined when it
+ * is not certain. A procedure takes its own category, or an unsorted product.
+ */
+export function productByName(products: StockProduct[] | undefined, name: string, unit = "", category?: StockCategory): StockProduct | undefined {
   const norm = (s: string) => s.trim().toLowerCase();
   if (!norm(name)) return undefined;
-  const found = products?.filter((p) => p.quantity > 0 && !!p.unit && norm(p.name) === norm(name) && (!unit || norm(p.unit) === norm(unit))) ?? [];
+  const found = products?.filter((p) => p.quantity > 0 && !!p.unit && norm(p.name) === norm(name) && (!unit || norm(p.unit) === norm(unit)) && (!category || p.category === category || p.category === "other")) ?? [];
   return found.length === 1 ? found[0] : undefined;
 }
 
 /**
  * What picking a product fills in on a vaccination, dehelminization or
  * ectoparasite form: the legacy columns that name it, its serial, expiry
- * and unit, and one unit as the amount unless one was typed.
+ * and unit, and the amount — by weight when the product is dosed per
+ * kilogram, else one unit unless an amount was typed.
  */
-export function productValues(form: ProcedureForm | undefined, p: StockProduct, current: Record<string, string>): Record<string, string> {
-  const next = { ...current, ser: p.serial || "", expiry: p.expiry || "", unit: p.unit, quantity: current.quantity?.trim() || "1" };
+export function productValues(form: ProcedureForm | undefined, p: StockProduct, current: Record<string, string>, weight = ""): Record<string, string> {
+  const dose = p.perKg ? presetQuantity(String(p.perKg), weight) : "";
+  const next = { ...current, ser: p.serial || "", expiry: p.expiry || "", unit: p.unit, quantity: dose || current.quantity?.trim() || (p.perKg ? "" : "1") };
   const drugs = drugColumns(form);
   if (drugs) return { ...next, ...drugs.write(p.name, p.unit, undefined, p.subtype) };
   if (form?.fields.some((f) => f.column === "vacn")) {
@@ -116,6 +122,16 @@ export function productValues(form: ProcedureForm | undefined, p: StockProduct, 
     return { ...next, vac: types.includes(p.subtype) ? p.subtype : "", vacn: p.name };
   }
   return { ...next, vac: p.name };
+}
+
+/**
+ * The amount a price-list preset gives, worked out once: by its own dose per
+ * kilogram, else its fixed amount, else the way the warehouse doses the
+ * product. Empty when the dose needs a weight nobody entered.
+ */
+export function presetDose(preset: { perKg?: string; quantity?: string } | undefined, p: StockProduct | undefined, weight: string): { dose?: string; quantity: string } {
+  const dose = preset?.perKg || (!preset?.quantity && p?.perKg ? String(p.perKg) : undefined);
+  return { dose, quantity: dose ? presetQuantity(dose, weight) : preset?.quantity || (p ? "1" : "") };
 }
 
 /** The product a form's values name. */
@@ -142,7 +158,7 @@ export function quantityProblem(p: StockProduct | undefined, quantity: string, h
   return p && !pastDay && milli(n) > milli(p.quantity) + milli(held) ? "stock_short" : null;
 }
 
-const STOCK_ERRORS = ["stock_short", "stock_unit", "stock_missing", "stock_changed", "stock_choose", "stock_invalid", "stock_expired", "stock_left", "stock_saved", "unit_used", "barcode_taken", "product_exists"] as const;
+const STOCK_ERRORS = ["stock_short", "stock_unit", "stock_missing", "stock_changed", "stock_choose", "stock_invalid", "stock_expired", "stock_category", "stock_left", "stock_saved", "unit_used", "barcode_taken", "product_exists"] as const;
 
 /** A refusal from the warehouse in the reader's language; other errors as they came. */
 export function stockErrorText(e: unknown, t: (key: (typeof STOCK_ERRORS)[number]) => string, fallback: string): string {

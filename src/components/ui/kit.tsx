@@ -3,7 +3,7 @@
 // Small shared UI kit for the clinic and admin screens, in the dashboard's
 // existing visual language (rounded-xl, primary / primary-dark palette).
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { useBackClose } from "@/lib/hooks/useBackClose";
 
 export const inputClass =
@@ -39,6 +39,11 @@ export function Button({
       {children}
     </button>
   );
+}
+
+/** A text box that wraps and grows downwards as the text gets longer. */
+export function AutoTextarea({ className = inputClass, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...props} className={`${className} resize-y [field-sizing:content]`} style={{ minHeight: `calc(${props.rows ?? 2}lh + 1.25rem)`, ...props.style }} />;
 }
 
 /** The buttons of a list row, kept together at its end so they line up from row to row. */

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ProcedureForm } from "../src/lib/hooks/useProcedureData";
 import type { StockProduct } from "../src/lib/types/api";
 import {
-  ean13, generateBarcode, packBreakdown, packUnits, parseQuantity, productByName, productName, productValues, quantityProblem,
+  ean13, generateBarcode, packBreakdown, packUnits, parseQuantity, presetDose, productByName, productName, productValues, quantityProblem,
   searchProducts, unitCost, withoutProduct,
 } from "../src/lib/utils/stock";
 import { sumUsage } from "../src/components/dashboard/views/StockReports";
@@ -90,4 +90,13 @@ test("report rows add up without drifting", () => {
   const row = { period: "2026-01", productId: 1, name: "A", quantity: 0.1, times: 1 } as Parameters<typeof sumUsage>[0][number];
   const [total] = sumUsage([row, { ...row, period: "2026-02", quantity: 0.2 }], (r) => String(r.productId));
   assert.deepEqual([total.quantity, total.times], [0.3, 2]);
+});
+
+test("a preset's amount comes from one rule, and never from a guess", () => {
+  const dosed = product({ category: "deworm", perKg: 0.2 });
+  assert.deepEqual(presetDose({ perKg: "2" }, product(), ""), { dose: "2", quantity: "" });
+  assert.deepEqual(presetDose({ perKg: "2" }, dosed, "10"), { dose: "2", quantity: "20" });
+  assert.deepEqual(presetDose({ quantity: "1" }, dosed, "10"), { dose: undefined, quantity: "1" });
+  assert.deepEqual(presetDose({}, dosed, "10"), { dose: "0.2", quantity: "2" });
+  assert.deepEqual(presetDose({}, product(), ""), { dose: undefined, quantity: "1" });
 });

@@ -4001,6 +4001,8 @@ export interface paths {
                     vet_id?: string;
                     /** @description Pet ID */
                     pet_id?: string;
+                    /** @description Owner personal ID */
+                    owner?: string;
                     /** @description Procedure type code */
                     tp?: number;
                     /** @description Procedure group */
@@ -4467,6 +4469,68 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/procedures/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit a visit's notes */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Any procedure of the visit */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description anam, diagn, dani, koment, research, researchOpen; before: the texts seen */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6080,6 +6144,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/visits/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Patients at the clinic */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Day (YYYY-MM-DD), today by default */
+                    date?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.QueueItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Patient has arrived */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Patient */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["internal_handlers.ArrivalRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/visits/queue/{step}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a patient along the waiting list */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description start | finish | cancel */
+                    step: string;
+                };
+                cookie?: never;
+            };
+            /** @description pet, id */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.MessageResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["internal_handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6146,6 +6363,15 @@ export interface components {
         "internal_handlers.AppleVerifyResponse": {
             already_processed?: boolean;
             message: string;
+        };
+        "internal_handlers.ArrivalRequest": {
+            appointment?: number;
+            note?: string;
+            /** @description the owner's personal ID, for a pet of another clinic */
+            owner?: string;
+            pet: string;
+            /** @description "" = any vet */
+            vet?: string;
         };
         "internal_handlers.BreedCount": {
             breed: string;
@@ -6356,8 +6582,15 @@ export interface components {
              */
             productId?: number;
             quantity?: string;
+            /**
+             * @description Research is the visit's research and manipulations note; the owner
+             *     sees it only with ResearchOpen. Weight also updates the patient card.
+             */
+            research?: string;
+            researchOpen?: boolean;
             sax?: string;
             ser?: string;
+            temperature?: string;
             test1?: string;
             test2?: string;
             test3?: string;
@@ -6390,6 +6623,7 @@ export interface components {
             visitEnd?: string;
             visitKey?: string;
             visitStart?: string;
+            weight?: string;
         };
         "internal_handlers.CreateProductRequest": {
             barcode?: string;
@@ -6404,6 +6638,8 @@ export interface components {
             packSize?: number;
             /** @description PackUnit and PackSize: "ფლაკონი" holding 10 units. PackSize 1 = no packs. */
             packUnit?: string;
+            /** @description PerKg is how many units a kilogram of body weight needs; 0 = not by weight. */
+            perKg?: number;
             /** @description ProcedureName is the clinic's own procedure name (category other). */
             procedureName?: string;
             receipt?: components["schemas"]["internal_handlers.ReceiptFields"];
@@ -6709,6 +6945,8 @@ export interface components {
             /** @description populated only for tp=11 records */
             ectoItems?: components["schemas"]["internal_handlers.OwnerEctoItem"][];
             id: string;
+            /** @description Mark is how the animal was marked (tp=115): microchip, tattoo, ring, mark. */
+            mark?: string;
             nextDate?: string;
             notes: string;
             /** @description tp=1 — vaccine brand. tp=12 — dewormer drug. */
@@ -6717,8 +6955,11 @@ export interface components {
             prescription?: string;
             procedureName: string;
             procedureType: string;
+            /** @description research and manipulations, only when the clinic opened it */
+            research?: string;
             /** @description tp=1 — batch / serial number */
             serial?: string;
+            temperature?: string;
             /** @description populated only for tp=2/22/222 records */
             testResults?: components["schemas"]["internal_handlers.OwnerTestResult"][];
             /** @description tp=10x/20x — treatment / medications administered */
@@ -6730,6 +6971,12 @@ export interface components {
             vetFullName?: string;
             /** @description raw column value (id or free-text) */
             vetName: string;
+            /**
+             * @description VisitKey groups the procedures of one visit; empty on older records,
+             *     where a clinic's records of one day are one visit.
+             */
+            visitKey?: string;
+            weight?: string;
         };
         "internal_handlers.OwnerSummary": {
             /**
@@ -6854,6 +7101,9 @@ export interface components {
             ownerName: string;
             ownerPersonalId: string;
             ownerPhone: string;
+            /** @description Passport is the digital passport's state: active | expired | unregistered. */
+            passport?: string;
+            passportExpiry?: string;
             sex: string;
             species: string;
             status: string;
@@ -6973,6 +7223,8 @@ export interface components {
             packSize?: number;
             /** @description PackUnit and PackSize: "ფლაკონი" holding 10 units. PackSize 1 = no packs. */
             packUnit?: string;
+            /** @description PerKg is how many units a kilogram of body weight needs; 0 = not by weight. */
+            perKg?: number;
             /** @description ProcedureName is the clinic's own procedure name (category other). */
             procedureName?: string;
             /** @description Subtype is the vaccine type or the form of the drug; see GET options in the portal. */
@@ -7002,6 +7254,8 @@ export interface components {
             packSize?: number;
             /** @description PackUnit and PackSize: "ფლაკონი" holding 10 units. PackSize 1 = no packs. */
             packUnit?: string;
+            /** @description PerKg is how many units a kilogram of body weight needs; 0 = not by weight. */
+            perKg?: number;
             /** @description ProcedureName is the clinic's own procedure name (category other). */
             procedureName?: string;
             /** @description PurchasePrice of the last delivery; only for staff who manage stock. */
@@ -7039,6 +7293,23 @@ export interface components {
             id?: string;
             name?: string;
             nextDate?: string;
+        };
+        "internal_handlers.QueueItem": {
+            appointment?: number;
+            /** @description HH:MM */
+            arrived: string;
+            id: number;
+            name: string;
+            note?: string;
+            ownerId?: string;
+            ownerName?: string;
+            pet: string;
+            species?: string;
+            started?: string;
+            /** @description State: waiting | visit | done */
+            state: string;
+            /** @description member id; "" = any vet */
+            vet?: string;
         };
         "internal_handlers.RangeBucket": {
             count: number;
@@ -7429,12 +7700,20 @@ export interface components {
             /** @description Price in GEL */
             price?: string;
             quantity?: string;
+            /**
+             * @description The visit's own notes (vetapp_private.visit_notes). Research and
+             *     manipulations stay with the clinic unless ResearchOpen.
+             */
+            research?: string;
+            researchOpen?: boolean;
             /** @description pet sex denormalized */
             sax?: string;
             /** @description Vaccine serial / batch number */
             ser?: string;
             /** @description Clinic zip */
             sk?: string;
+            /** @description °C */
+            temperature?: string;
             /**
              * @description Extra test-result columns specific to dog tests (tp=2). PHP form
              *     at vet/addtest.php uses these for the Caniv 4DX panel + CDV/CAV
@@ -7483,6 +7762,8 @@ export interface components {
             visitEnd?: string;
             visitKey?: string;
             visitStart?: string;
+            /** @description kg */
+            weight?: string;
         };
         "vetapp-backend_internal_models.StockUsed": {
             expiry?: string;

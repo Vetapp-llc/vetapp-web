@@ -1,4 +1,5 @@
-// The clinic supplies the rate. Never invent a rate or round a clinical amount.
+// The clinic supplies the rate; never invent one. The amount is rounded to a
+// thousandth of a unit, the smallest that can be saved, and stays editable.
 export function presetQuantity(rate?: string, weight?: string, fixed?: string) {
   if (!rate) return fixed ?? "";
   const milli = (s = "") => {
@@ -7,7 +8,8 @@ export function presetQuantity(rate?: string, weight?: string, fixed?: string) {
     return Number(whole + fraction.padEnd(3,"0"));
   };
   const product = milli(rate) * milli(weight?.trim().replace(/\s*(?:kg|კგ|кг)$/iu, ""));
-  return product > 0 && product < 1e11 && product % 1000 === 0 ? String(product / 1e6) : "";
+  const units = Math.round(product / 1000);
+  return units > 0 && units < 1e8 ? String(units / 1000) : "";
 }
 export function quantityPrice(price: string, quantity: string) {
   // A range or a missing price needs manual entry. Only calculate from a fixed unit price.

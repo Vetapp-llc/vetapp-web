@@ -4,14 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiRequest, todayGeorgia } from "@/lib/api/request";
-import { useDayProcedures, useStaff, type ProcedureRow } from "@/lib/hooks/useClinicFeatures";
+import { useAppointments, useDayProcedures, useStaff, useVisitQueue, type ProcedureRow } from "@/lib/hooks/useClinicFeatures";
 import { localizeProcedureType } from "@/lib/utils/localize";
 import { useBackClose } from "@/lib/hooks/useBackClose";
 import { usePermissions } from "@/lib/hooks/useClinicFeatures";
 import { FiscalCheckout, useRegister } from "./FiscalCheckout";
+import { QueueList, UpcomingList } from "./Reception";
 import { DiscountPayment, EMPTY_SPLIT, applyDiscount, paymentFields, round2, type PayMethod, type Split } from "./DiscountPayment";
 
-type Filter = "all" | "unpaid" | "paid";
+type View = "all" | "unpaid" | "paid" | "waiting" | "visit" | "upcoming";
 
 function shiftDay(date: string, days: number): string {
   const [y, m, d] = date.split("-").map(Number);
@@ -34,14 +35,25 @@ function priceOf(row: ProcedureRow): number {
   return isNaN(n) ? 0 : Math.max(0, n);
 }
 
-/** Amount as the backend accepts it: a number with at most two decimals. */
-function money(v: number): string {
-  return Number.isInteger(v) ? String(v) : v.toFixed(2);
-}
-
 const isPaid = (row: ProcedureRow) => row.phone === "1";
 
-/* ═══ Day list: who the clinic saw on one day, under the home search ═══ */
+/** One visit: the procedures recorded for a patient together. */
+interface Visit { key: string; first: ProcedureRow; rows: ProcedureRow[]; paid: boolean }
+
+function groupVisits(rows: ProcedureRow[]): Visit[] {
+  const visits = new Map<string, Visit>();
+  for (const r of rows) {
+    const key = `${r.uuid}|${r.visitKey ?? ""}`;
+    const v = visits.get(key);
+    if (v) {
+      v.rows.push(r);
+      v.paid &&= isPaid(r);
+    } else visits.set(key, { key, first: r, rows: [r], paid: isPaid(r) });
+  }
+  return [...visits.values()];
+}
+
+/* ═══ Day list: who is at the clinic and who it saw on one day, under the home search ═══ */
 export function TodayPatients({
   onViewPet, onViewOwner,
 }: {
@@ -51,14 +63,17 @@ export function TodayPatients({
   const canCollect = usePermissions().payments;
   const currency = useRegister().data?.enabled ? "₽" : "₾";
   const t = useTranslations("today");
+  const tr = useTranslations("reception");
   const locale = useLocale();
   const today = todayGeorgia();
   const [date, setDate] = useState(today);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [view, setView] = useState<View>("all");
   const [query, setQuery] = useState("");
-  const [payingPet, setPayingPet] = useState<string | null>(null);
+  const [paying, setPaying] = useState<string | null>(null);
 
   const { data, isLoading, isError, isPlaceholderData } = useDayProcedures(date);
+  const { data: queue } = useVisitQueue(date);
+  const { data: booked } = useAppointments(date, date);
   const { data: staff } = useStaff();
 
   const vetNames = useMemo(() => {
@@ -66,82 +81,92 @@ export function TodayPatients({
     for (const s of staff ?? []) m.set(String(s.id), s.first_name || s.email);
     return m;
   }, [staff]);
-  const vetOf = (row: ProcedureRow) => vetNames.get(row.vetname) ?? "";
 
   const rows = useMemo(() => data?.data ?? [], [data]);
+  const visits = useMemo(() => groupVisits(rows), [rows]);
   const patientCount = useMemo(() => new Set(rows.map((r) => r.uuid)).size, [rows]);
-  const unpaidCount = rows.filter((r) => !isPaid(r)).length;
+  const paidCount = visits.filter((v) => v.paid).length;
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (filter === "paid" && !isPaid(r)) return false;
-      if (filter === "unpaid" && isPaid(r)) return false;
-      if (!q) return true;
-      return [r.pname, r.ownern, r.owner, vetNames.get(r.vetname) ?? "", r.tpname, localizeProcedureType(r.tpname, locale)]
-        .some((v) => v?.toLowerCase().includes(q));
-    });
-  }, [rows, filter, query, vetNames, locale]);
+  const words = query.trim().toLowerCase();
+  const matches = (...texts: (string | undefined)[]) => !words || texts.some((x) => x?.toLowerCase().includes(words));
+  const vetsOf = (v: Visit) => [...new Set(v.rows.map((r) => vetNames.get(r.vetname)).filter(Boolean))].join(", ");
+  const proceduresOf = (v: Visit) => v.rows.map((r) => localizeProcedureType(r.tpname, locale)).join(", ");
+  const visible = visits.filter((v) => (view !== "paid" || v.paid) && (view !== "unpaid" || !v.paid)
+    && matches(v.first.pname, v.first.ownern, v.first.owner, vetsOf(v), proceduresOf(v), ...v.rows.map((r) => r.tpname)));
 
-  const payingItems = payingPet ? rows.filter((r) => r.uuid === payingPet && !isPaid(r)) : [];
+  const patients = (state: "waiting" | "visit") => (queue ?? []).filter((q) => q.state === state
+    && matches(q.name, q.ownerName, q.ownerId, q.note, vetNames.get(q.vet)));
+  const waiting = patients("waiting"), inVisit = patients("visit");
+  // Whoever has arrived is on the other lists already.
+  const arrived = new Set(queue?.map((q) => q.appointment));
+  const upcoming = (booked?.data ?? []).filter((a) => !arrived.has(a.id) && matches(a.pname, a.ownern, a.owner, a.tpname, vetNames.get(a.vetname)));
 
-  const tabs: { id: Filter; label: string; count: number }[] = [
-    { id: "all", label: t("all"), count: rows.length },
-    { id: "unpaid", label: t("unpaid"), count: unpaidCount },
-    { id: "paid", label: t("paid"), count: rows.length - unpaidCount },
+  const payingItems = visits.find((v) => v.key === paying)?.rows.filter((r) => !isPaid(r)) ?? [];
+
+  const boxes: { id: View; label: string; count: number; tone: string }[] = [
+    { id: "waiting", label: tr("waiting"), count: waiting.length, tone: "text-amber-700" },
+    { id: "visit", label: tr("visit"), count: inVisit.length, tone: "text-emerald-700" },
+    { id: "upcoming", label: tr("upcoming"), count: upcoming.length, tone: "text-primary" },
   ];
+  const tabs: { id: View; label: string; count: number }[] = [
+    { id: "all", label: t("all"), count: visits.length },
+    { id: "paid", label: t("paid"), count: paidCount },
+    { id: "unpaid", label: t("unpaid"), count: visits.length - paidCount },
+  ];
+  const isList = tabs.some((x) => x.id === view);
 
-  const petButton = (row: ProcedureRow) => (
-    <button type="button" onClick={() => onViewPet(row.uuid)} className="font-bold text-primary-dark hover:text-primary hover:underline cursor-pointer text-left">
-      {row.pname || "—"}
+  const petButton = (v: Visit) => (
+    <button type="button" onClick={() => onViewPet(v.first.uuid)} className="font-bold text-primary-dark hover:text-primary hover:underline cursor-pointer text-left">
+      {v.first.pname || "—"}
     </button>
   );
-  const ownerButton = (row: ProcedureRow) => row.owner ? (
+  const ownerButton = ({ first: row }: Visit) => row.owner ? (
     <button type="button" onClick={() => onViewOwner(row.owner)} className="text-left hover:text-primary cursor-pointer">
       <span className="block text-primary-dark">{row.ownern || row.owner}</span>
       <span className="block text-[11px] text-foreground-muted/50">{row.owner}</span>
     </button>
   ) : <span className="text-foreground-muted/40">—</span>;
-  const status = (row: ProcedureRow) => isPaid(row) ? (
+  const total = (v: Visit) => `${round2(v.rows.reduce((sum, r) => sum + priceOf(r), 0))} ${currency}`;
+  const status = (v: Visit) => v.paid ? (
     <span className="inline-block whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">{t("statusPaid")}</span>
   ) : !canCollect ? (
-    <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-700">{t("statusUnpaid")}</span>
+    <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-700">{t("unpaid")}</span>
   ) : (
     <button
       type="button"
-      onClick={() => setPayingPet(row.uuid)}
+      onClick={() => setPaying(v.key)}
       className="inline-block whitespace-nowrap rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-700 ring-1 ring-violet-200 transition-colors hover:bg-violet-100 cursor-pointer"
     >
       {t("statusUnpaid")} →
     </button>
   );
+  const arrow = "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-foreground-muted hover:bg-gray-50 cursor-pointer";
 
   return (
-    <section className="mx-auto mt-10 max-w-4xl rounded-2xl bg-white p-4 shadow-[0_4px_24px_rgba(0,0,0,0.05)] sm:p-5">
+    <section className="mt-10 rounded-2xl bg-white p-4 shadow-[0_4px_24px_rgba(0,0,0,0.05)] sm:p-5">
       {/* Count + day picker */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2">
           <span className="text-3xl font-extrabold text-primary-dark tabular-nums">{isLoading ? "…" : patientCount}</span>
           <span className="text-sm font-semibold text-primary-dark">{t("patients", { count: patientCount })}</span>
         </div>
+        {/* The date has a fixed width, so the arrows stay under the mouse from day to day. */}
         <div className="flex items-center gap-1.5">
-          {date !== today && (
-            <button type="button" onClick={() => setDate(today)} className="mr-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer">
-              {t("today")}
-            </button>
-          )}
-          <button type="button" onClick={() => setDate(shiftDay(date, -1))} aria-label={t("prevDay")} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-foreground-muted hover:bg-gray-50 cursor-pointer">‹</button>
-          <span className="min-w-[10.5rem] text-center text-sm font-bold text-primary-dark">
-            {dayLabel(date, locale)}
-            {date === today && <span className="block text-[11px] font-medium text-foreground-muted/50">{t("today")}</span>}
+          <button type="button" onClick={() => setDate(today)} className={`mr-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-bold text-primary hover:bg-primary/15 cursor-pointer ${date === today ? "invisible" : ""}`}>
+            {t("today")}
+          </button>
+          <button type="button" onClick={() => setDate(shiftDay(date, -1))} aria-label={t("prevDay")} className={arrow}>‹</button>
+          <span className="w-44 text-center text-sm font-bold text-primary-dark sm:w-60">
+            <span className="block sm:whitespace-nowrap">{dayLabel(date, locale)}</span>
+            <span className={`block text-[11px] font-medium text-foreground-muted/50 ${date === today ? "" : "invisible"}`}>{t("today")}</span>
           </span>
-          <button type="button" onClick={() => setDate(shiftDay(date, 1))} aria-label={t("nextDay")} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-foreground-muted hover:bg-gray-50 cursor-pointer">›</button>
+          <button type="button" onClick={() => setDate(shiftDay(date, 1))} aria-label={t("nextDay")} className={arrow}>›</button>
         </div>
       </div>
 
-      {/* Search within the day + status tabs */}
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+      {/* Search within the day, who is here now, and the day's bills */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-40">
           <svg className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-muted/40" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
             <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
           </svg>
@@ -149,20 +174,27 @@ export function TodayPatients({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("searchPlaceholder")}
+            placeholder={t("search")}
+            title={t("searchPlaceholder")}
             aria-label={t("searchPlaceholder")}
-            className="w-full rounded-xl border border-gray-200 bg-white py-2 pl-9 pr-3 text-sm text-primary-dark outline-none placeholder:text-foreground-muted/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="h-10 w-full rounded-xl border border-gray-200 bg-white pl-9 pr-3 text-sm text-primary-dark outline-none placeholder:text-foreground-muted/60 focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
         </div>
-        <div role="tablist" className="flex shrink-0 gap-1 rounded-xl bg-gray-100 p-1">
+        {boxes.map((box) => (
+          <button key={box.id} type="button" aria-pressed={view === box.id} onClick={() => setView(view === box.id ? "all" : box.id)}
+            className={`flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors cursor-pointer max-sm:flex-auto ${view === box.id ? "border-primary bg-primary/5 text-primary" : "border-gray-200 bg-white text-primary-dark hover:border-primary/40"}`}>
+            {box.label}
+            <span className={`text-base font-extrabold tabular-nums ${box.count ? box.tone : "text-foreground-muted/50"}`}>{box.count}</span>
+          </button>
+        ))}
+        <div role="group" aria-label={t("status")} className="flex shrink-0 gap-1 rounded-xl bg-gray-100 p-1 lg:ml-auto">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={filter === tab.id}
-              onClick={() => setFilter(tab.id)}
-              className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs transition-all cursor-pointer ${filter === tab.id ? "bg-white font-bold text-primary shadow-sm" : "text-foreground-muted hover:text-primary-dark"}`}
+              aria-pressed={view === tab.id}
+              onClick={() => setView(tab.id)}
+              className={`h-8 whitespace-nowrap rounded-lg px-3 text-xs transition-all cursor-pointer ${view === tab.id ? "bg-white font-bold text-primary shadow-sm" : "text-foreground-muted hover:text-primary-dark"}`}
             >
               {tab.label} <span className="tabular-nums opacity-60">{tab.count}</span>
             </button>
@@ -171,7 +203,10 @@ export function TodayPatients({
       </div>
 
       {/* List */}
-      <div className={`mt-3 transition-opacity ${isPlaceholderData ? "opacity-50" : ""}`}>
+      {view === "waiting" && <div className="mt-3"><QueueList rows={waiting} readOnly={date !== today} empty={tr("emptyWaiting")} /></div>}
+      {view === "visit" && <div className="mt-3"><QueueList rows={inVisit} readOnly={date !== today} empty={tr("emptyVisit")} /></div>}
+      {view === "upcoming" && <div className="mt-3"><UpcomingList rows={upcoming} /></div>}
+      {isList && <div className={`mt-3 transition-opacity ${isPlaceholderData ? "opacity-50" : ""}`}>
         {isLoading ? (
           <div className="space-y-2 py-2">{[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-lg bg-gray-50" />)}</div>
         ) : isError ? (
@@ -188,19 +223,19 @@ export function TodayPatients({
                   <th className="py-2 pr-3">{t("owner")}</th>
                   <th className="py-2 pr-3">{t("procedure")}</th>
                   <th className="py-2 pr-3">{t("vet")}</th>
-                  <th className="py-2 pr-3 text-right">{t("price")}</th>
-                  <th className="py-2">{t("status")}</th>
+                  <th className="py-2 pr-6 text-right">{t("price")}</th>
+                  <th className="w-px py-2">{t("status")}</th>
                 </tr>
               </thead>
               <tbody>
-                {visible.map((row) => (
-                  <tr key={row.id} className="border-t border-gray-50 align-middle">
-                    <td className="py-2.5 pr-3">{petButton(row)}</td>
-                    <td className="py-2.5 pr-3">{ownerButton(row)}</td>
-                    <td className="py-2.5 pr-3 text-primary-dark">{localizeProcedureType(row.tpname, locale)}</td>
-                    <td className="py-2.5 pr-3 text-primary-dark">{vetOf(row) || <span className="text-foreground-muted/40">—</span>}</td>
-                    <td className="whitespace-nowrap py-2.5 pr-3 text-right font-semibold tabular-nums text-primary-dark">{priceOf(row)} {currency}</td>
-                    <td className="py-2.5">{status(row)}</td>
+                {visible.map((v) => (
+                  <tr key={v.key} className="border-t border-gray-50 align-middle">
+                    <td className="py-2.5 pr-3">{petButton(v)}</td>
+                    <td className="py-2.5 pr-3">{ownerButton(v)}</td>
+                    <td className="py-2.5 pr-3 text-primary-dark">{proceduresOf(v)}</td>
+                    <td className="py-2.5 pr-3 text-primary-dark">{vetsOf(v) || <span className="text-foreground-muted/40">—</span>}</td>
+                    <td className="whitespace-nowrap py-2.5 pr-6 text-right font-semibold tabular-nums text-primary-dark">{total(v)}</td>
+                    <td className="py-2.5">{status(v)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -208,18 +243,18 @@ export function TodayPatients({
 
             {/* Phone: cards */}
             <ul className="space-y-2 lg:hidden">
-              {visible.map((row) => (
-                <li key={row.id} className="rounded-xl border border-gray-100 p-3 text-sm">
+              {visible.map((v) => (
+                <li key={v.key} className="rounded-xl border border-gray-100 p-3 text-sm">
                   <div className="flex items-start justify-between gap-2">
-                    {petButton(row)}
-                    <span className="font-semibold tabular-nums text-primary-dark">{priceOf(row)} {currency}</span>
+                    {petButton(v)}
+                    <span className="font-semibold tabular-nums text-primary-dark">{total(v)}</span>
                   </div>
                   <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-                    <dt className="text-foreground-muted/50">{t("owner")}</dt><dd>{ownerButton(row)}</dd>
-                    <dt className="text-foreground-muted/50">{t("procedure")}</dt><dd className="text-primary-dark">{localizeProcedureType(row.tpname, locale)}</dd>
-                    <dt className="text-foreground-muted/50">{t("vet")}</dt><dd className="text-primary-dark">{vetOf(row) || "—"}</dd>
+                    <dt className="text-foreground-muted/50">{t("owner")}</dt><dd>{ownerButton(v)}</dd>
+                    <dt className="text-foreground-muted/50">{t("procedure")}</dt><dd className="text-primary-dark">{proceduresOf(v)}</dd>
+                    <dt className="text-foreground-muted/50">{t("vet")}</dt><dd className="text-primary-dark">{vetsOf(v) || "—"}</dd>
                   </dl>
-                  <div className="mt-2">{status(row)}</div>
+                  <div className="mt-2">{status(v)}</div>
                 </li>
               ))}
             </ul>
@@ -229,15 +264,15 @@ export function TodayPatients({
             )}
           </>
         )}
-      </div>
+      </div>}
 
-      {canCollect && payingPet && payingItems.length > 0 && (
+      {canCollect && payingItems.length > 0 && (
         <DayPaymentModal
-          petId={payingPet}
+          petId={payingItems[0].uuid}
           petName={payingItems[0].pname}
           ownerName={payingItems[0].ownern}
           items={payingItems}
-          onClose={() => setPayingPet(null)}
+          onClose={() => setPaying(null)}
         />
       )}
     </section>
@@ -283,6 +318,7 @@ function DayPaymentModal({
     qc.invalidateQueries({ queryKey: ["day-procedures"] });
     qc.invalidateQueries({ queryKey: ["pet-procedures", petId] });
     qc.invalidateQueries({ queryKey: ["clinic-pet", petId] });
+    for (const key of ["visit-queue", "owner-unpaid", "clinic-owner"]) qc.invalidateQueries({ queryKey: [key] });
     onClose();
   };
 

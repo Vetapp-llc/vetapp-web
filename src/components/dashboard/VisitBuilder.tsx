@@ -1,6 +1,6 @@
 "use client";
 import { StockPicker, useQuantityText } from "./StockPicker";
-import { CATEGORY_BY_TP, parseQuantity, productByName, productName, productValues, quantityProblem, stockErrorText, withoutProduct } from "@/lib/utils/stock";
+import { CATEGORY_BY_TP, parseQuantity, presetDose, productByName, productName, productValues, quantityProblem, stockErrorText, withoutProduct } from "@/lib/utils/stock";
 import { drugColumns } from "@/lib/utils/drugColumns";
 import type { StockProduct } from "@/lib/types/api";
 import {useProducts} from "@/lib/hooks/useClinicFeatures";
@@ -8,9 +8,10 @@ import { presetQuantity, quantityPrice } from "@/lib/utils/visitQuantity";
 
 import { usePermissions } from "@/lib/hooks/useClinicFeatures";
 
-import {VisitItems,matchesSpecies,lineTotal,validLine} from "./VisitItems";
-import type {VisitLine} from "@/lib/hooks/useClinicFeatures";
-import { DiagnosisPicker, NoteHeading } from "./views/TemplatesView";
+import {DoseHint,VisitItems,matchesSpecies,lineTotal,savedForm,validLine,type FormLine} from "./VisitItems";
+import { SearchAdd, type SearchItem } from "./SearchAdd";
+import { LockButton, NO_VITALS, VitalsFields, doseWeight, vitalsIssue, type Vitals } from "./VisitExtras";
+import { DiagnosisPicker, NOTE_COLUMNS, NoteHeading, useTemplates } from "./views/TemplatesView";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,6 +38,8 @@ interface ProcedureEntry {
   unitRate?: string;
   /** The warehouse product given; saving takes it off the stock. */
   productId?: number;
+  /** Units per kilogram: the amount follows the weight until it is typed. */
+  dose?: string;
   /** The price was typed or came from a chosen price-list item: a product does not replace it. */
   priceSet?: boolean;
   clientId: string;
@@ -54,8 +57,9 @@ interface VisitData {
   visitStart?: string; visitEnd?: string; jointVet?: string;
   /** Stable per visit; the payment's idempotency key, kept in the draft. */
   visitKey: string;
-  lines?: VisitLine[];
-  savedLines?: VisitLine[];
+  lines?: FormLine[];
+  savedLines?: FormLine[];
+  vitals?: Vitals;
   petId: string;
   petName: string;
   ownerPersonalId: string;
@@ -64,7 +68,10 @@ interface VisitData {
   date: string;
   anam: string;
   diagn: string;
-  koment: string;
+  /** Prescription and recommendations: the owner sees them. */
+  dani: string;
+  research: string;
+  researchOpen: boolean;
   vetId: string;
   procedures: ProcedureEntry[];
 }
@@ -138,7 +145,7 @@ function priceProblem(price: string): "missing" | "invalid" | null {
  * The visit's shared notes: entered once at the top and saved on every
  * procedure of the visit, so the procedure cards leave them out.
  */
-const VISIT_NOTE_COLUMNS = ["anam", "diagn", "koment"];
+const VISIT_NOTE_COLUMNS = ["anam", "diagn", "koment", "dani"];
 const CARD_SKIP = ["price", ...VISIT_NOTE_COLUMNS];
 
 /** Fields the vet must still fill before the visit can be paid. */
@@ -151,7 +158,7 @@ function buildProcBody(proc: ProcedureEntry, visit: VisitData): Record<string, u
     uuid: visit.petId,
     visitKey: visit.visitKey,
     visitStart: visit.visitStart, visitEnd: visit.visitEnd, jointVet: visit.jointVet,
-    lines: proc === visit.procedures[0] ? visit.lines : undefined,
+    lines: proc === visit.procedures[0] && visit.lines ? savedForm(visit.lines) : undefined,
     // Proof of the owner lookup: lets a clinic treat a pet registered elsewhere.
     owner: visit.ownerPersonalId || undefined,
     tp: proc.tp,
@@ -167,7 +174,10 @@ function buildProcBody(proc: ProcedureEntry, visit: VisitData): Record<string, u
   if (visit.anam.trim()) body.anam = visit.anam.trim();
   if (visit.diagn.trim()) body.diagn = visit.diagn.trim();
   if (proc.productId) body.productId = proc.productId;
-  if (visit.koment.trim()) body.koment = visit.koment.trim();
+  if (visit.dani.trim()) body.dani = visit.dani.trim();
+  if (visit.research.trim()) Object.assign(body, { research: visit.research.trim(), researchOpen: visit.researchOpen });
+  if (visit.vitals?.weight.trim()) body.weight = visit.vitals.weight.trim();
+  if (visit.vitals?.temperature.trim()) body.temperature = visit.vitals.temperature.trim();
   return body;
 }
 
@@ -286,6 +296,7 @@ export function VisitBuilder({
   const page = useTranslations("pages");
   const canCollect = usePermissions().payments;
   const ts = useTranslations("stock");
+  const tc = useTranslations("catalog");
   const register = useRegister(petId);
   const fiscal = register.data?.enabled;
   const currency = fiscal ? "₽" : "₾";
@@ -308,15 +319,12 @@ export function VisitBuilder({
   const [visitData, setVisitData] = useState<VisitData>({
     visitKey: genId(),
     petId, petName, ownerPersonalId, ownerName, ownerPhone,
-    date: todayGeorgia(), anam: "", diagn: "", koment: "", vetId: "",
+    date: todayGeorgia(), anam: "", diagn: "", dani: "", research: "", researchOpen: false, vetId: "",
     procedures: [],
   });
 
   const [step, setStep] = useState<Step>("build");
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -365,22 +373,22 @@ export function VisitBuilder({
     return () => clearTimeout(saveTimerRef.current);
   }, [visitData, step, draftAvailable]);
 
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setSearchOpen(false);
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
+  const weightOf = useCallback((v: VisitData) => doseWeight(v.vitals ?? NO_VITALS, weight), [weight]);
 
   const restoreDraft = useCallback(async () => {
     const draft = await loadDraft(petId);
     if (draft) {
-      setVisitData({ ...draft, savedLines:draft.savedLines??(draft.procedures[0]?.serverId?draft.lines??[]:undefined), visitKey: draft.visitKey || genId() });
+      // A draft of the previous version: the vets' private note becomes the
+      // locked research note, each procedure's prescription the visit's.
+      const old = draft as VisitData & { koment?: string };
+      const prescriptions = [...new Set(draft.procedures.map((p) => p.values.dani?.trim()).filter(Boolean))].join("\n");
+      const kg = weightOf(draft);
+      setVisitData({ ...draft, dani: draft.dani ?? prescriptions, research: draft.research ?? old.koment ?? "", researchOpen: !!draft.researchOpen,
+        procedures: draft.procedures.map((p) => dosed(p, kg)), lines: draft.lines?.map((x) => dosedLine(x, kg)), savedLines:draft.savedLines??(draft.procedures[0]?.serverId?draft.lines??[]:undefined), visitKey: draft.visitKey || genId() });
       setStep("build");
     }
     setDraftAvailable(false);
-  }, [petId, canCollect]);
+  }, [petId, weightOf]);
 
   const discardDraft = useCallback(() => {
     clearDraft(petId);
@@ -398,8 +406,6 @@ export function VisitBuilder({
       prev.procedures.some((p) => p.tp === form.tp) ? prev : { ...prev, procedures: [...prev.procedures, proc] }
     ));
     if (expand) setExpandedCardId(proc.clientId);
-    setSearchQuery("");
-    setSearchOpen(false);
   }, [prices]);
 
   const initialized = useRef(false);
@@ -409,6 +415,13 @@ export function VisitBuilder({
     initialized.current = true;
     addProcedure(form, true);
   }, [initialType, formByTp, addProcedure]);
+
+  /** Adds template text under what is already written. */
+  const addNote = (column: (typeof NOTE_COLUMNS)[number], text: string) => setVisitData((p) => ({
+    ...p, [column]: [p[column], text].filter(Boolean).join("\n"),
+    // A template may bring a note meant for the clinic only.
+    ...(column === "research" && text.trim() ? { researchOpen: false } : {}),
+  }));
 
   const updateProcedure = useCallback((clientId: string, patch: Partial<ProcedureEntry>) => {
     setVisitData((prev) => ({
@@ -422,11 +435,11 @@ export function VisitBuilder({
       ...prev,
       procedures: prev.procedures.map((p) =>
         p.clientId === clientId
-          ? followName(formByTp.get(p.tp), p, { ...p, ...(p.unitRate && column==="quantity"?{price:quantityPrice(p.unitRate,value)}:p.unitRate && ["unit","vac","deh","vac1","vac2","vac3","vac4","vac5","vac6","vac7","vac8","vac9"].includes(column)?{unitRate:undefined,price:""}:{}), values: withDependents(formByTp.get(p.tp), { ...p.values, [column]: value }, column) }, stock)
+          ? followName(formByTp.get(p.tp), p, { ...p, ...(column === "quantity" ? { dose: undefined } : {}), ...(p.unitRate && column==="quantity"?{price:quantityPrice(p.unitRate,value)}:p.unitRate && ["unit","vac","deh","vac1","vac2","vac3","vac4","vac5","vac6","vac7","vac8","vac9"].includes(column)?{unitRate:undefined,price:"",priceSet:false}:{}), values: withDependents(formByTp.get(p.tp), { ...p.values, [column]: value }, column) }, stock, weightOf(prev))
           : p,
       ),
     }));
-  }, [formByTp, stock]);
+  }, [formByTp, stock, weightOf]);
 
   const setProduct = useCallback((clientId: string, product: StockProduct | null) => {
     setVisitData((prev) => ({
@@ -434,11 +447,23 @@ export function VisitBuilder({
       procedures: prev.procedures.map((p) => {
         if (p.clientId !== clientId) return p;
         const form = formByTp.get(p.tp);
-        if (product) return withProduct(form, p, product);
-        return { ...p, productId: undefined, values: withoutProduct(form, p.values), ...(p.unitRate ? { unitRate: undefined, price: "" } : {}) };
+        if (product) return withProduct(form, p, product, weightOf(prev));
+        return { ...p, productId: undefined, dose: undefined, values: withoutProduct(form, p.values), ...(p.unitRate ? { unitRate: undefined, price: "", priceSet: false } : {}) };
       }),
     }));
-  }, [formByTp]);
+  }, [formByTp, weightOf]);
+
+  // A new weight works out every dose again that nobody typed over. Without
+  // a usable weight the amount is left empty: an old one would be wrong.
+  const setVitals = (vitals: Vitals) => setVisitData((prev) => {
+    const next = { ...prev, vitals };
+    const kg = weightOf(next);
+    return {
+      ...next,
+      lines: prev.lines?.map((x) => dosedLine(x, kg)),
+      procedures: prev.procedures.map((p) => dosed(p, kg)),
+    };
+  });
 
   const removeProcedure = useCallback((clientId: string) => {
     const proc = visitData.procedures.find((p) => p.clientId === clientId);
@@ -452,18 +477,19 @@ export function VisitBuilder({
   const undoRemove = useCallback(() => {
     if (!undoItem) return;
     clearTimeout(undoItem.timer);
-    setVisitData((prev) => ({ ...prev, procedures: [...prev.procedures, undoItem.proc] }));
+    setVisitData((prev) => ({ ...prev, procedures: [...prev.procedures, dosed(undoItem.proc, weightOf(prev))] }));
     setUndoItem(null);
-  }, [undoItem]);
+  }, [undoItem, weightOf]);
 
   const lines = visitData.lines ?? [];
   const lineSum = round2(lines.reduce((sum,x)=>sum+lineTotal(x),0));
+  const kg = weightOf(visitData);
   const addItems = (items: PriceResponse[]) => {
     const goods = items.filter(x=>["drug","supply"].includes(x.catalog?.category??""));
     const additions = items.filter(x=>!goods.includes(x)).map(x=>{
       const m=x.catalog;
       const tp=({vaccine:1,deworm:12,ecto:11,lab:116} as Record<string,number>)[m?.category??""]??107;
-      const values:Record<string,string>=tp===107||tp===116?{vac:x.name}:{ser:m?.serial??"",expiry:m?.expiry??"",quantity:presetQuantity(m?.perKg,weight,m?.quantity),unit:m?.unit??""};
+      const values:Record<string,string>=tp===107||tp===116?{vac:x.name}:{ser:m?.serial??"",expiry:m?.expiry??"",unit:m?.unit??""};
       if ([1,11,12].includes(tp)) {
         const product = m?.product || x.name;
         if (speciesKey(species) === "other") values.vac = product;
@@ -476,11 +502,13 @@ export function VisitBuilder({
           values.vac = product;
         }
       }
-      const named = [1,11,12].includes(tp) ? productByName(stock, m?.product || x.name, m?.unit) : undefined;
+      const named = [1,11,12].includes(tp) ? productByName(stock, m?.product || x.name, m?.unit, CATEGORY_BY_TP[tp]) : undefined;
+      const given = [1,11,12].includes(tp) ? presetDose(m, named, kg) : undefined;
       if (named) Object.assign(values, productValues(formByTp.get(tp), named, values));
-      return {clientId:genId(),tp,productId:named?.id,priceSet:true,tpname:formByTp.get(tp)?.name??x.name,unitRate:(tp===11||tp===12)&&m?.unit&&PRICE_RE.test(x.price)?x.price:undefined,price:(tp===11||tp===12)&&m?.unit?quantityPrice(x.price,values.quantity):x.price,values};
+      if (given) values.quantity = given.quantity;
+      return {clientId:genId(),tp,dose:given?.dose,productId:named?.id,priceSet:true,tpname:formByTp.get(tp)?.name??x.name,unitRate:(tp===11||tp===12)&&m?.unit&&PRICE_RE.test(x.price)?x.price:undefined,price:(tp===11||tp===12)&&m?.unit?quantityPrice(x.price,values.quantity??""):x.price,values};
     });
-    const extra=goods.map(x=>({id:x.id,name:x.name,quantity:x.catalog?.quantity||"1",unitPrice:x.price,unit:x.catalog?.unit||"",excluded:false}));
+    const extra:FormLine[]=goods.map(x=>({id:x.id,name:x.name,quantity:x.catalog?.perKg?presetQuantity(x.catalog.perKg,kg):x.catalog?.quantity||"1",unitPrice:x.price,unit:x.catalog?.unit||"",excluded:false,dose:x.catalog?.perKg||undefined}));
     setVisitData(p=>({...p,procedures:[...p.procedures,...additions],lines:[...p.lines??[],...extra]}));
     if(additions.length)setExpandedCardId(additions[0].clientId);
   };
@@ -488,14 +516,16 @@ export function VisitBuilder({
   // changed in the warehouse since is brought up to date instead, unless it
   // is already saved: that one keeps its price and the new units get their own.
   const addProduct = (p: StockProduct) => setVisitData((v) => {
-    const current = (x: VisitLine) => x.name === p.name && x.unit === p.unit && Number(x.unitPrice) === Number(p.unitPrice);
-    const stale = (x: VisitLine) => x.productId === p.id && !current(x) && !v.savedLines?.some((s) => s.productId === p.id && s.name === x.name && s.unitPrice === x.unitPrice);
+    const dose = p.perKg ? String(p.perKg) : undefined;
+    const current = (x: FormLine) => x.name === p.name && x.unit === p.unit && Number(x.unitPrice) === Number(p.unitPrice);
+    const stale = (x: FormLine) => x.productId === p.id && !current(x) && !v.savedLines?.some((s) => s.productId === p.id && s.name === x.name && s.unitPrice === x.unitPrice);
     if (v.lines?.some(stale)) return { ...v, lines: v.lines.map((x) => (stale(x) ? { ...x, name: p.name, unit: p.unit, unitPrice: p.unitPrice } : x)) };
     const at = v.lines?.findIndex((x) => x.productId === p.id && !x.excluded && current(x)) ?? -1;
-    const more = (x: VisitLine) => ({ ...x, quantity: String(Math.round(((parseQuantity(x.quantity) ?? 0) + 1) * 1000) / 1000) });
+    // A dose by weight is given once: picking it again adds nothing.
+    const more = (x: FormLine) => (dose ? x : { ...x, quantity: String(Math.round(((parseQuantity(x.quantity) ?? 0) + 1) * 1000) / 1000) });
     return { ...v, lines: at >= 0
       ? v.lines!.map((x, i) => (i === at ? more(x) : x))
-      : [...v.lines ?? [], { id: 0, productId: p.id, name: p.name, quantity: "1", unitPrice: p.unitPrice, unit: p.unit, excluded: false }] };
+      : [...v.lines ?? [], { id: 0, productId: p.id, name: p.name, quantity: dose ? presetQuantity(dose, weightOf(v)) : "1", unitPrice: p.unitPrice, unit: p.unit, excluded: false, dose }] };
   });
   // What this visit will still take from the warehouse, per product.
   const shortages = useMemo(() => {
@@ -522,12 +552,31 @@ export function VisitBuilder({
     return (forms ?? []).filter((f) => (seen.has(f.tp) ? false : (seen.add(f.tp), true)));
   }, [forms, visitData.procedures]);
 
-  const filteredForms = useMemo(() => {
-    const q = searchQuery.toLowerCase();
-    return availableForms.filter(
-      (f) => f.name.toLowerCase().includes(q) || localizeProcedureType(f.name, locale).toLowerCase().includes(q),
-    );
-  }, [availableForms, searchQuery, locale]);
+  // One search for everything a vet can do: the procedures, the clinic's own
+  // priced services and its procedure templates.
+  const templates = useTemplates();
+  const isGoods = (p: PriceResponse) => ["drug", "supply"].includes(p.catalog?.category ?? "");
+  const [unavailable, setUnavailable] = useState<number[]>([]);
+  const priceTag = (price: string) => <span className="font-semibold tabular-nums text-primary-dark">{price} {currency}</span>;
+  const procedureItems: SearchItem[] = [
+    ...availableForms.map((f) => {
+      const price = matchPrice(f.name, prices ?? []);
+      const name = localizeProcedureType(f.name, locale);
+      return { key: `form-${f.tp}`, label: name, text: `${name} ${f.name}`, aside: price ? priceTag(price) : undefined, onPick: () => addProcedure(f) };
+    }),
+    ...(prices ?? []).filter((p) => !isGoods(p)).map((p) => ({
+      key: `price-${p.id}`, label: p.name, detail: tc((p.catalog?.category || "other") as "other"),
+      disabled: !PRICE_RE.test(p.price), aside: priceTag(p.price), onPick: () => addItems([p]),
+    })),
+    ...(templates.data ?? []).filter((x) => x.kind === "procedure" && [speciesKey(species), "all"].includes(x.species)).map((x) => ({
+      key: `template-${x.id}`, label: x.name, detail: t("template"),
+      onPick: () => {
+        const found = x.data.prices.map((id) => prices?.find((p) => p.id === id && PRICE_RE.test(p.price)));
+        setUnavailable(x.data.prices.filter((_, i) => !found[i]));
+        addItems(found.filter((p): p is PriceResponse => !!p));
+      },
+    })),
+  ];
 
   const invalid = useMemo(
     () => visitData.procedures.some(
@@ -540,11 +589,12 @@ export function VisitBuilder({
     () => !pricesLoading && visitData.procedures.some((p) => priceProblem(p.price) === "missing"),
     [visitData.procedures, pricesLoading],
   );
-  const weightMissing=visitData.procedures.some(p=>!!p.unitRate&&!p.productId&&!p.values.quantity);
+  const weightMissing=visitData.procedures.some(p=>!p.serverId&&!p.values.quantity&&(!!p.dose||(!!p.unitRate&&!p.productId)));
+  const badVitals=!!vitalsIssue(visitData.vitals??NO_VITALS);
   const invalidInterval = !!(visitData.visitStart || visitData.visitEnd) &&
     (!visitData.visitStart || !visitData.visitEnd || visitData.visitStart >= visitData.visitEnd);
   const primaryVet = visitData.vetId || String(getStoredSession()?.user.id);
-  const canProceedToPayment = !shortages.length && !weightMissing && !invalidInterval && lines.every(validLine) && visitData.procedures.length > 0 && !invalid && !pricesLoading && !!visitData.date;
+  const canProceedToPayment = !shortages.length && !weightMissing && !badVitals && !invalidInterval && lines.every(validLine) && visitData.procedures.length > 0 && !invalid && !pricesLoading && !!visitData.date;
 
   /* ─── Submission ─── */
 
@@ -557,10 +607,10 @@ export function VisitBuilder({
     await saveDraft(visitData);
 
     const first=visitData.procedures[0];
-    if(first?.serverId && JSON.stringify(visitData.savedLines??[])!==JSON.stringify(lines)){
+    if(first?.serverId && JSON.stringify(savedForm(visitData.savedLines??[]))!==JSON.stringify(savedForm(lines))){
       try{
         await apiRequest("PUT",`/procedures/${first.serverId}/lines`,{
-          base:first.price.trim(),visitKey:visitData.visitKey,previous:visitData.savedLines??[],lines
+          base:first.price.trim(),visitKey:visitData.visitKey,previous:savedForm(visitData.savedLines??[]),lines:savedForm(lines)
         });
         setVisitData(p=>({...p,savedLines:lines}));
         queryClient.invalidateQueries({queryKey:["shop-products"]});
@@ -656,6 +706,7 @@ export function VisitBuilder({
   };
 
   const handleDone = useCallback(() => {
+    for (const key of ["visit-queue", "day-procedures", "owner-unpaid", "clinic-owner"]) queryClient.invalidateQueries({ queryKey: [key] });
     queryClient.invalidateQueries({ queryKey: ["clinic-pet", petId] });
     onSuccess();
     onClose();
@@ -726,7 +777,10 @@ export function VisitBuilder({
                   <a href={`tel:${ownerPhone.replace(/[^\d+]/g, "")}`} className="mt-2 text-sm font-semibold text-primary hover:underline">{ownerPhone}</a>
                 )}
               </div>
-              <div className="mt-5 space-y-3">
+              <div className="mt-4 border-t border-gray-100 pt-3">
+                <VitalsFields value={visitData.vitals ?? NO_VITALS} onChange={setVitals} last={weight} disabled={savedCount > 0} />
+              </div>
+              <div className="mt-3 space-y-3 border-t border-gray-100 pt-3">
                 <div>
                   <label className={label}>{t("vet")}</label>
                   <select disabled={savedCount>0} value={visitData.vetId} onChange={(e) => setVisitData((p) => ({ ...p, vetId: e.target.value, jointVet:"" }))} className={`${input} bg-white`}>
@@ -755,90 +809,45 @@ export function VisitBuilder({
               </div>
             </section>
 
-            {/* Anamnesis and diagnosis — saved with the procedures, so fixed once any is saved */}
-            <fieldset disabled={savedCount > 0} className={`${card} flex min-w-0 flex-col gap-4`}>
-              <div>
-                <div className="mb-3"><DiagnosisPicker species={speciesKey(species)} apply={([anam, diagn, koment]) => setVisitData(p => ({
-                  ...p, anam: [p.anam, anam].filter(Boolean).join("\n"),
-                  diagn: [p.diagn, diagn].filter(Boolean).join("\n"),
-                  koment: [p.koment, koment].filter(Boolean).join("\n"),
-                }))} /></div>
-                <NoteHeading species={speciesKey(species)} column="anam" label={t("anamnesis")} append={text => setVisitData(p => ({ ...p, anam: [p.anam, text].filter(Boolean).join("\n") }))} />
-                <textarea aria-label={t("anamnesis")} rows={5} value={visitData.anam} onChange={(e) => setVisitData((p) => ({ ...p, anam: e.target.value }))} placeholder={t("anamnesisPlaceholder")} className={area} />
+            {/* The visit's notes — saved with the procedures, so fixed once any is saved */}
+            <fieldset disabled={savedCount > 0} className={`${card} flex min-w-0 flex-col lg:col-span-2`}>
+              <div className="mb-3"><DiagnosisPicker species={speciesKey(species)} apply={(notes) => NOTE_COLUMNS.forEach((column, i) => addNote(column, notes[i] ?? ""))} /></div>
+              <div className="grid flex-1 gap-4 sm:auto-rows-fr sm:grid-cols-2">
+                {([["anam", "anamnesis"], ["diagn", "diagnosis"], ["dani", "recommendations"]] as const).map(([column, key]) => (
+                  <div key={column} className="flex min-w-0 flex-col">
+                    <NoteHeading species={speciesKey(species)} column={column} label={t(key)} append={text => addNote(column, text)} />
+                    <textarea aria-label={t(key)} rows={5} value={visitData[column]} onChange={(e) => setVisitData((p) => ({ ...p, [column]: e.target.value }))} placeholder={t(`${key}Placeholder`)} className={`${area} flex-1`} />
+                    {column === "dani" && <p className="mt-1 text-[11px] text-emerald-700">{t("ownerSees")}</p>}
+                  </div>
+                ))}
+                {/* What was examined and done; the lock decides whether the owner sees it */}
+                <div className="flex min-w-0 flex-col">
+                  <div className="flex min-h-8 items-center justify-between gap-2 text-sm font-semibold text-primary-dark">
+                    {t("research")}
+                    <LockButton iconOnly open={visitData.researchOpen} onToggle={() => setVisitData((p) => ({ ...p, researchOpen: !p.researchOpen }))} disabled={savedCount > 0} />
+                  </div>
+                  <textarea aria-label={t("research")} rows={5} maxLength={5000} value={visitData.research} onChange={(e) => setVisitData((p) => ({ ...p, research: e.target.value }))} placeholder={t("researchPlaceholder")} className={`${area} flex-1`} />
+                  <p className={`mt-1 text-[11px] ${visitData.researchOpen ? "text-emerald-700" : "text-foreground-muted"}`}>{t(visitData.researchOpen ? "ownerSees" : "ownerHidden")}</p>
+                </div>
               </div>
-              <div>
-                <NoteHeading species={speciesKey(species)} column="diagn" label={t("diagnosis")} append={text => setVisitData(p => ({ ...p, diagn: [p.diagn, text].filter(Boolean).join("\n") }))} />
-                <textarea aria-label={t("diagnosis")} rows={4} value={visitData.diagn} onChange={(e) => setVisitData((p) => ({ ...p, diagn: e.target.value }))} placeholder={t("diagnosisPlaceholder")} className={area} />
-              </div>
-              {savedCount > 0 && <p className="text-[11px] text-foreground-muted">{t("savedLocked")}</p>}
-            </fieldset>
-
-            {/* Recommendations */}
-            <fieldset disabled={savedCount > 0} className={`${card} flex min-w-0 flex-col`}>
-              <NoteHeading species={speciesKey(species)} column="koment" label={t("vetNotes")} append={text => setVisitData(p => ({ ...p, koment: [p.koment, text].filter(Boolean).join("\n") }))} />
-              <textarea aria-label={t("vetNotes")} rows={11} value={visitData.koment} onChange={(e) => setVisitData((p) => ({ ...p, koment: e.target.value }))} placeholder={t("vetNotesPlaceholder")} className={`${area} flex-1`} />
-              <p className="mt-2 text-[11px] leading-snug text-foreground-muted/60">{t("sharedNotesHint")}</p>
+              <p className="mt-2 text-[11px] text-foreground-muted/70">{t(savedCount > 0 ? "savedLocked" : "sharedNotesHint")}</p>
             </fieldset>
           </div>
 
-          {/* Procedures */}
-          <section className={card}>
+          {/* Procedures on the left, what they used on the right */}
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <section className={`${card} min-w-0`}>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-primary-dark">{t("proceduresTitle")}</h3>
               {visitData.procedures.length > 0 && (
                 <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">{visitData.procedures.length}</span>
               )}
             </div>
-
-            <div ref={dropdownRef} className="relative">
-              <div className="relative">
-                <svg className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-muted/40" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd" />
-                </svg>
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true); }}
-                  onFocus={() => setSearchOpen(true)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && filteredForms.length > 0) addProcedure(filteredForms[0]);
-                    if (e.key === "Escape") setSearchOpen(false);
-                  }}
-                  placeholder={t("addProcedure")}
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50/40 py-2.5 pl-10 pr-3 text-sm focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
-                />
-              </div>
-
-              {searchOpen && (
-                <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg">
-                  {formsLoading ? (
-                    <div className="px-4 py-3 text-sm text-foreground-muted/50">{t("loading")}</div>
-                  ) : filteredForms.length === 0 ? (
-                    <div className="px-4 py-3 text-sm text-foreground-muted/50">{t("noResults")}</div>
-                  ) : (
-                    filteredForms.map((f) => (
-                      <button key={f.tp} onClick={() => addProcedure(f)} className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm transition-colors hover:bg-primary/[0.04] cursor-pointer">
-                        <span className="font-medium text-primary-dark">{localizeProcedureType(f.name, locale)}</span>
-                        <span className="text-xs text-foreground-muted/50">{matchPrice(f.name, prices ?? []) ? `${matchPrice(f.name, prices ?? [])} ${currency}` : ""}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {availableForms.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {availableForms.map((f) => (
-                    <button key={f.tp} onClick={() => addProcedure(f)} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-foreground-muted transition-colors hover:border-primary/40 hover:bg-primary/[0.04] hover:text-primary cursor-pointer">
-                      + {localizeProcedureType(f.name, locale)}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <SearchAdd items={procedureItems} showLabel={false} label={t("addProcedure")} placeholder={t("addProcedure")} loading={formsLoading} disabled={submitting} />
+            {!!unavailable.length && <p role="alert" className="mt-2 text-xs font-semibold text-amber-700">{tc("unavailableItems")} {unavailable.map((id) => `#${id}`).join(", ")}</p>}
 
             {visitData.procedures.length === 0 ? (
-              <div className="mt-4 rounded-xl border-2 border-dashed border-gray-200 py-10 text-center">
+              <div className="mt-3 rounded-xl border-2 border-dashed border-gray-200 py-8 text-center">
                 <p className="text-sm text-foreground-muted/60">{t("noProceduresYet")}</p>
               </div>
             ) : (
@@ -852,6 +861,7 @@ export function VisitBuilder({
                   {visitData.procedures.map((proc) => (
                     <ProcedureCard
                       key={proc.clientId}
+                      weight={kg}
                       currency={currency}
                       proc={proc}
                       form={formByTp.get(proc.tp)}
@@ -872,6 +882,16 @@ export function VisitBuilder({
             )}
           </section>
 
+          <section className={`${card} min-w-0`}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-primary-dark">{t("productsTitle")}</h3>
+              {lines.length > 0 && <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">{lines.length}</span>}
+            </div>
+            <VisitItems prices={(prices ?? []).filter(isGoods)} currency={currency} disabled={submitting} weight={kg}
+              stock={stock} addProduct={addProduct} lines={lines} add={(x) => addItems([x])} change={next=>setVisitData(p=>({...p,lines:next}))}/>
+          </section>
+          </div>
+
           {undoItem && (
             <div className="fixed bottom-24 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-xl bg-gray-900 px-4 py-3 text-white shadow-lg animate-fade-in">
               <span className="text-sm">{t("procedureRemoved")}</span>
@@ -879,11 +899,6 @@ export function VisitBuilder({
             </div>
           )}
 
-          <section className={card}>
-            {weightMissing && <p role="alert" className="mb-2 text-sm text-red-700">{t("checkWeight")}</p>}
-            <VisitItems species={speciesKey(species)} prices={prices??[]} currency={currency} disabled={submitting}
-              stock={stock} addProduct={addProduct} lines={lines} add={addItems} change={next=>setVisitData(p=>({...p,lines:next}))}/>
-          </section>
           {/* Totals and next step */}
           <div className="sticky bottom-4 z-30">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-gray-100 bg-white/95 px-5 py-4 shadow-[0_12px_32px_rgba(15,23,42,0.12)] backdrop-blur">
@@ -895,6 +910,7 @@ export function VisitBuilder({
                 <p className="text-[11px] text-foreground-muted">{t("total")}</p>
                 <p className="text-xl font-bold text-primary-dark">{pricesLoading ? "…" : `${subtotal} ${currency}`}</p>
               </div>
+              {weightMissing && <p role="alert" className="text-xs font-semibold text-red-600">{t("checkWeight")}</p>}
               {shortages.map((p) => <p key={p.id} role="alert" className="text-xs font-semibold text-red-600">{p.name}: {ts("tooMuch", { quantity: amount(p.quantity, p.unit) })}</p>)}
               {invalid && <p className="text-xs text-red-600">{priceMissing ? t("priceMissing") : t("requiredMissing")}</p>}
               {register.isError && <span role="alert" className="text-xs text-red-700">{tf("unavailable")}</span>}
@@ -967,10 +983,11 @@ export function VisitBuilder({
               ))}
               {lines.filter(x=>!x.excluded).map((x,i)=><li key={"item"+i} className="flex justify-between py-2 text-sm"><span>{x.name} × {x.quantity}</span><b>{lineTotal(x)} {currency}</b></li>)}
             </ul>
-            {(visitData.anam || visitData.diagn) && (
+            {(visitData.anam || visitData.diagn || visitData.dani) && (
               <dl className="mt-4 space-y-2 rounded-xl bg-gray-50 p-3 text-sm">
                 {visitData.anam && <div><dt className={label}>{t("anamnesis")}</dt><dd className="text-primary-dark">{visitData.anam}</dd></div>}
                 {visitData.diagn && <div><dt className={label}>{t("diagnosis")}</dt><dd className="text-primary-dark">{visitData.diagn}</dd></div>}
+                {visitData.dani && <div><dt className={label}>{t("recommendations")}</dt><dd className="whitespace-pre-line text-primary-dark">{visitData.dani}</dd></div>}
               </dl>
             )}
           </section>
@@ -1006,22 +1023,34 @@ function productOf(p: ProcedureEntry, forms: Map<number, ProcedureForm>): string
   return (CATEGORY_BY_TP[p.tp] ? productName(forms.get(p.tp), p.values) : p.values.vac) ?? "";
 }
 
+/** The procedure with its dose by weight worked out for this weight; empty without one. */
+function dosed(p: ProcedureEntry, weight: string): ProcedureEntry {
+  if (!p.dose || p.serverId) return p;
+  const quantity = presetQuantity(p.dose, weight);
+  return { ...p, values: { ...p.values, quantity }, ...(p.unitRate ? { price: quantityPrice(p.unitRate, quantity) } : {}) };
+}
+
+function dosedLine(x: FormLine, weight: string): FormLine {
+  return x.dose ? { ...x, quantity: presetQuantity(x.dose, weight) } : x;
+}
+
 /** The card with this warehouse product: its details, and its sale price unless one was set. */
-function withProduct(form: ProcedureForm | undefined, proc: ProcedureEntry, p: StockProduct): ProcedureEntry {
-  const values = productValues(form, p, proc.values);
+function withProduct(form: ProcedureForm | undefined, proc: ProcedureEntry, p: StockProduct, weight: string): ProcedureEntry {
+  const values = productValues(form, p, proc.values, weight);
   return {
-    ...proc, productId: p.id, values, error: undefined,
-    ...(proc.priceSet ? {} : { unitRate: p.unitPrice, price: quantityPrice(p.unitPrice, values.quantity) }),
+    ...proc, productId: p.id, dose: p.perKg ? String(p.perKg) : undefined, values, error: undefined,
+    // A rate that came from the price list belonged to the product it named.
+    ...(proc.priceSet && !proc.unitRate ? {} : { priceSet: false, unitRate: p.unitPrice, price: quantityPrice(p.unitPrice, values.quantity) }),
   };
 }
 
 /** Typing another product name lets go of the warehouse product, or picks the one called that. */
-function followName(form: ProcedureForm | undefined, was: ProcedureEntry, now: ProcedureEntry, stock: StockProduct[] | undefined): ProcedureEntry {
+function followName(form: ProcedureForm | undefined, was: ProcedureEntry, now: ProcedureEntry, stock: StockProduct[] | undefined, weight: string): ProcedureEntry {
   if (!CATEGORY_BY_TP[was.tp] || productName(form, was.values) === productName(form, now.values)) return now;
-  const named = productByName(stock, productName(form, now.values), now.values.unit);
-  if (named) return withProduct(form, now, named);
-  if (!was.productId) return now;
-  return { ...now, productId: undefined, values: { ...now.values, ser: "", expiry: "" }, ...(was.priceSet ? {} : { unitRate: undefined, price: "" }) };
+  const named = productByName(stock, productName(form, now.values), now.values.unit, CATEGORY_BY_TP[was.tp]);
+  if (named) return withProduct(form, now, named, weight);
+  if (!was.productId) return { ...now, dose: undefined };
+  return { ...now, productId: undefined, dose: undefined, values: { ...now.values, ser: "", expiry: "" }, ...(was.priceSet && !was.unitRate ? {} : { priceSet: false, unitRate: undefined, price: "" }) };
 }
 
 /* ─── ProcedureCard ─── */
@@ -1043,9 +1072,11 @@ interface ProcedureCardProps {
   locale: string;
   t: VisitT;
   pricesLoading: boolean;
+  /** For doses per kilogram. */
+  weight: string;
 }
 
-function ProcedureCard({ currency, proc, form, date, expanded, onToggle, onPrice, onValue, onProduct, onRemove, locale, t, pricesLoading }: ProcedureCardProps) {
+function ProcedureCard({ weight, currency, proc, form, date, expanded, onToggle, onPrice, onValue, onProduct, onRemove, locale, t, pricesLoading }: ProcedureCardProps) {
   // Already saved: this page no longer changes it (edit it from the history).
   const locked = !!proc.serverId;
   const missing = missingFields(proc, form);
@@ -1108,6 +1139,7 @@ function ProcedureCard({ currency, proc, form, date, expanded, onToggle, onPrice
                   label={ts("fromStock")} hint={ts("fromStockHint")} selected={product} onPick={onProduct} onClear={() => onProduct(null)}
                   status={ts(locked ? "writtenOff" : "autoWriteOff", { quantity: amount(parseQuantity(proc.values.quantity ?? "") ?? 0, proc.values.unit ?? "") })} />}
                 <ProcedureFieldInputs form={form} values={proc.values} onChange={onValue} skip={[...CARD_SKIP, ...named]} baseDate={date} unitLocked={!!proc.productId} />
+                {proc.dose && <DoseHint dose={proc.dose} unit={proc.values.unit ?? ""} weight={weight} />}
               </fieldset>
               : <p className="text-xs text-foreground-muted/60">{t("noExtraFields")}</p>
           )}

@@ -11,22 +11,26 @@ import { getStoredSession } from "@/lib/utils/session";
 import { useOwnerDetail } from "@/lib/hooks/useClinicData";
 import { useProcedureForms, type ProcedureForm } from "@/lib/hooks/useProcedureData";
 import { drugColumns } from "@/lib/utils/drugColumns";
-import { CATEGORY_BY_TP, productByName, parseQuantity, productValues, quantityProblem, stockErrorText, withoutProduct } from "@/lib/utils/stock";
+import { CATEGORY_BY_TP, productByName, parseQuantity, presetDose, productValues, quantityProblem, stockErrorText, withoutProduct } from "@/lib/utils/stock";
 import { StockPicker, useQuantityText } from "../StockPicker";
 import { useProducts, usePrices, useStaff, useInvalidatePet, type PriceItem, type ProcedureRow } from "@/lib/hooks/useClinicFeatures";
 import { localizeSex, localizeSpeciesValue, speciesEmoji } from "@/lib/utils/localize";
 import { ageParts } from "@/lib/utils/routes";
 import type { PetDetail, StockProduct } from "@/lib/types/api";
 import { ConfirmButton, Notice, inputClass, labelClass } from "@/components/ui/kit";
-import { ProcedureFieldInputs, detailIssue, fieldLabel, missingFields, quantityText, withDependents } from "../ProcedureFieldInputs";
+import { MARK_CHIP, MARK_KINDS, ProcedureFieldInputs, detailIssue, fieldLabel, markKind, markLabel, missingFields, quantityText, withDependents } from "../ProcedureFieldInputs";
+import { FileQueue, NO_VITALS, VitalsFields, doseWeight, uploadFiles, vitalsIssue, type Vitals } from "../VisitExtras";
+import { DoseHint } from "../VisitItems";
+import { useQueryClient } from "@tanstack/react-query";
 import { matchesSpecies } from "../VisitItems";
 import { useRegister } from "../FiscalCheckout";
-import { PetRecords, PayUnpaidModal } from "./PetRecords";
+import { PetRecords, PayUnpaidModal, RecordFiles } from "./PetRecords";
 import { PhoneLink, pageCard, sectionTitle } from "../pages/PageChrome";
 
 /*
- * One procedure kind of the patient card — vaccination (tp 1),
- * ectoparasite prevention (11) or dehelminization (12) — laid out like
+ * One procedure kind of the patient card — vaccination (tp 1), ectoparasite
+ * prevention (11), dehelminization (12), neutering (110) or marking with a
+ * chip, tattoo, ring or sign (115) — laid out like
  * JetVet's visit page: the patient on the left, the form on the right,
  * the actions under it and this kind's history below.
  *
@@ -37,7 +41,10 @@ import { PhoneLink, pageCard, sectionTitle } from "../pages/PageChrome";
  * app keep showing the record as before.
  */
 
-export type ProcedureTabTp = 1 | 11 | 12;
+export type ProcedureTabTp = 1 | 11 | 12 | 110 | 115;
+
+/** The price-list category of each kind; the others are priced by name. */
+const PRICE_CATEGORY: Partial<Record<ProcedureTabTp, string>> = { 1: "vaccine", 11: "ecto", 12: "deworm" };
 
 const PRICE_RE = /^\d{1,9}(\.\d{1,2})?$/;
 const QTY_RE = /^\d{1,5}([.,]\d{1,3})?$/;
@@ -72,16 +79,20 @@ interface Draft {
   drug: string;
   /** The warehouse product given; saving takes it off the stock. */
   productId?: number;
+  /** Units per kilogram: the amount follows the weight until it is typed. */
+  dose?: string;
+  vitals: Vitals;
   values: Record<string, string>;
 }
 
-function emptyDraft(vet: string): Draft {
-  return { date: todayGeorgia(), vet, price: "", priceTouched: false, drug: "", values: {} };
+function emptyDraft(tp: ProcedureTabTp, vet: string): Draft {
+  return { date: todayGeorgia(), vet, price: "", priceTouched: false, drug: "", vitals: NO_VITALS, values: tp === 115 ? { vac: MARK_CHIP } : {} };
 }
 
 /** A draft with nothing typed in it (date and vet are always set). */
 function isBlank(d: Draft): boolean {
-  return !d.drug.trim() && !d.price.trim() && Object.values(d.values).every((v) => !v.trim());
+  return !d.drug.trim() && !(d.priceTouched && d.price.trim()) && !d.vitals.weight && !d.vitals.temperature
+    && Object.values(d.values).every((v) => !v.trim() || v in MARK_KINDS);
 }
 
 export function ProcedureTab({
@@ -112,12 +123,14 @@ export function ProcedureTab({
   const { data: catalog } = usePrices();
   const { data: stock, refetch: refetchStock } = useProducts();
   const inStock = (id: number | undefined) => stock?.find((p) => p.id === id);
-  const prices = catalog?.filter(x=>matchesSpecies(x,species)&&(!x.catalog||x.catalog.category==="drug"||x.catalog.category===(tp===1?"vaccine":tp===11?"ecto":"deworm")));
-  const presets = catalog?.filter(x=>matchesSpecies(x,species)&&x.catalog?.category===(tp===1?"vaccine":tp===11?"ecto":"deworm"));
+  const priceCategory = PRICE_CATEGORY[tp];
+  const prices = catalog?.filter(x=>matchesSpecies(x,species)&&(!x.catalog||!priceCategory||x.catalog.category==="drug"||x.catalog.category===priceCategory));
+  const presets = priceCategory ? catalog?.filter(x=>matchesSpecies(x,species)&&x.catalog?.category===priceCategory) : undefined;
   const canCollect = usePermissions().payments;
   const register = useRegister(petId);
   const currency = register.data?.enabled ? "₽" : "₾";
   const invalidate = useInvalidatePet();
+  const qc = useQueryClient();
   const { refetch: refetchOwner, data: owner } = useOwnerDetail(pet.ownerPersonalId || null);
   const invalidateOwner = () => { if (pet.ownerPersonalId) void refetchOwner(); };
 
@@ -129,9 +142,11 @@ export function ProcedureTab({
     [form, drugs],
   );
   // For vaccines the product is the brand list; elsewhere the search field.
-  const productOf = (d: Draft) => (drugs ? d.drug : (species === "other" ? d.values.vac : d.values.vacn) || "");
+  // Neutering and marking are priced by what was done.
+  const productOf = (d: Draft) => (drugs ? d.drug : (!priceCategory || species === "other" ? d.values.vac : d.values.vacn) || "");
 
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft(me));
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(tp, me));
+  const [files, setFiles] = useState<File[]>([]);
   const [saved, setSaved] = useState<ProcedureRow | null>(null);
   const [savedDraft, setSavedDraft] = useState<string>("");
   const [busy, setBusy] = useState(false);
@@ -156,18 +171,25 @@ export function ProcedureTab({
     const typed = QTY_RE.test((d.values.quantity ?? "").trim()) ? parseFloat(d.values.quantity.replace(",", ".")) : 0;
     return { ...d, price: String(round2(parseFloat(unit) * (typed > 0 ? typed : 1))) };
   };
-  const withProduct = (d: Draft, p: StockProduct): Draft => ({ ...d, productId: p.id, drug: drugs ? p.name : d.drug, values: productValues(form, p, d.values) });
+  const weightOf = (d: Draft) => doseWeight(d.vitals, pet.weight);
+  const withProduct = (d: Draft, p: StockProduct): Draft => ({ ...d, productId: p.id, dose: p.perKg ? String(p.perKg) : undefined, drug: drugs ? p.name : d.drug, values: productValues(form, p, d.values, weightOf(d)) });
   const update = (next: Draft) => {
     if(next.unitRate && (productOf(next)!==productOf(draft)||next.values.unit!==draft.values.unit)) next={...next,unitRate:undefined,priceTouched:false,price:""};
     if(productOf(next)!==productOf(draft) && next.productId===draft.productId){
       // Another name: it is the warehouse product called that, or none.
-      const named=productByName(stock,productOf(next),next.values.unit);
-      next=named?withProduct(next,named):{...next,productId:undefined,values:{...next.values,ser:"",expiry:""}};
+      const category=CATEGORY_BY_TP[tp];
+      const named=category?productByName(stock,productOf(next),next.values.unit,category):undefined;
+      next=named?withProduct(next,named):{...next,productId:undefined,dose:undefined,values:{...next.values,ser:"",expiry:""}};
     }
     if(next.unitRate && next.values.quantity!==draft.values.quantity) next.price=quantityPrice(next.unitRate,next.values.quantity);
     setDraft(paid ? next : autoPrice(next, baseline));
   };
-  const setValue = (col: string, v: string) => update({ ...draft, values: withDependents(form, { ...draft.values, [col]: v }, col) });
+  const setValue = (col: string, v: string) => update({ ...draft, ...(col === "quantity" ? { dose: undefined } : {}), values: withDependents(form, { ...draft.values, [col]: v }, col) });
+  const setVitals = (vitals: Vitals) => {
+    const next = { ...draft, vitals };
+    // Without a usable weight the amount is empty: an old one would be wrong.
+    update(draft.dose ? { ...next, values: { ...draft.values, quantity: presetQuantity(draft.dose, weightOf(next)) } } : next);
+  };
 
   // The record as opened: an old record may lack fields that are required
   // now — those don't block editing the rest of it.
@@ -179,7 +201,10 @@ export function ProcedureTab({
   const problems: string[] = [];
   if (!draft.date) problems.push(tf("date"));
   if (drugs && !draft.drug.trim() && wasFilled(baseline?.drug)) problems.push(tv("product"));
-  for (const f of missing) problems.push(fieldLabel(f, tv));
+  for (const f of missing) problems.push(fieldLabel(f, tv, draft.values));
+  if (draft.dose && !draft.values.quantity?.trim()) problems.push(tv("quantity"));
+  const vitalsProblem = vitalsIssue(draft.vitals);
+  if (vitalsProblem) problems.push(vitalsProblem === "badWeight" ? t("weight") : t("temperature"));
   if (!draft.vet) problems.push(tf("vet"));
   // A paid record's price is fixed (and may be an old free-text one).
   const product = inStock(draft.productId);
@@ -203,6 +228,13 @@ export function ProcedureTab({
       out.quantity = (d.values.quantity ?? "").trim().replace(",", ".");
       out.unit = out.quantity ? (d.values.unit ?? "").trim() : "";
     }
+    // A mark's number is kept in the comment column, as on the old site.
+    if (tp === 115) {
+      out.coment = out.chip;
+      delete out.chip;
+    }
+    out.weight = d.vitals.weight.trim().replace(",", ".");
+    out.temperature = d.vitals.temperature.trim().replace(",", ".");
     if (drugs) Object.assign(out, drugs.write(d.drug.trim(), d.values.unit ?? "", baseline?.values, inStock(d.productId)?.subtype));
     return out;
   };
@@ -211,22 +243,26 @@ export function ProcedureTab({
   const draftFromRow = (r: ProcedureRow): Draft => {
     const values: Record<string, string> = {};
     for (const [k, v] of Object.entries(r)) if (typeof v === "string") values[k] = v;
+    if (tp === 115) Object.assign(values, { chip: r.coment, vac: markKind(r.vac) });
     return {
       date: r.date, vet: r.vetname || me, price: r.price ?? "", priceTouched: true,
       drug: drugs ? drugs.read(values) : "", values,
       productId: r.used?.find((u) => u.source === "clinical")?.productId,
+      vitals: { weight: r.weight ?? "", temperature: r.temperature ?? "" },
     };
   };
 
   const save = async (finish = false): Promise<boolean> => {
     setShown(true);
-    if (saved && !dirty && !finish) return true;
+    if (saved && !dirty && !finish && !files.length) return true;
     if (blocked && !(saved && !dirty && finish)) return false;
     setBusy(true);
     setErr(null);
     try {
       const fields = body(draft);
       let row: ProcedureRow;
+      // Better to learn that files cannot be stored before the record exists.
+      if (files.length) await apiRequest("GET", `/pets/${petId}/files/availability`);
       if (saved && !dirty) row = saved;
       else if (!saved || !baseline) {
         const payload: Record<string, unknown> = { uuid: petId, owner: ownerProof || pet.ownerPersonalId || undefined, tp };
@@ -251,9 +287,14 @@ export function ProcedureTab({
       setDraft(next);
       setSavedDraft(JSON.stringify(next));
       setAttempt(newAttempt());
-      setOkAt((n) => n + 1);
+      const failed = await uploadFiles(petId, row.id, files);
+      setFiles(failed);
+      if (failed.length) setErr(t("fileFailed", { names: failed.map((f) => f.name).join(", ") }));
+      else setOkAt((n) => n + 1);
       invalidate(petId);
       invalidateOwner();
+      qc.invalidateQueries({ queryKey: ["procedure-files", petId, row.id] });
+      if (failed.length) return false;
       if (finish) await apiRequest("POST", `/procedures/${row.id}/finish`);
       return true;
     } catch (e) {
@@ -301,7 +342,9 @@ export function ProcedureTab({
       ...(drugs ? [[tv("product"), [draft.drug,...otherProducts].join(", ")] as [string, string]] : []),
       ...(shownForm?.fields ?? [])
         .filter((f) => f.column !== "price" && (f.column !== "date2" || /^\d{4}-/.test(draft.values.date2)))
-        .map((f): [string, string] => [fieldLabel(f, tv), f.kind === "quantity" ? quantityText(draft.values, tv) : draft.values[f.column] ?? ""]),
+        .map((f): [string, string] => [fieldLabel(f, tv, draft.values), f.column === "vac" && tp === 115 ? markLabel(draft.values.vac, tv) : f.kind === "quantity" ? quantityText(draft.values, tv) : draft.values[f.column] ?? ""]),
+      [t("weight"), saved.weight ? `${saved.weight} ${t("kg")}` : ""],
+      [t("temperature"), saved.temperature ? `${saved.temperature} °C` : ""],
       [tf("price"), `${saved.price} ${currency}`],
       [t("payment"), saved.company === "RUB-refunded" ? fiscalText("reversed") : paid ? tf("paid") : tf("unpaid")],
     ];
@@ -311,14 +354,15 @@ export function ProcedureTab({
   };
 
   /** Typed changes would be lost: ask first. */
-  const mayDiscard = () => !(saved ? dirty : !isBlank(draft)) || window.confirm(t("discardChanges"));
+  const mayDiscard = () => !(files.length || (saved ? dirty : !isBlank(draft))) || window.confirm(t("discardChanges"));
 
   useImperativeHandle(guard, () => () => !busy && mayDiscard());
 
   const reset = (vet: string) => {
     setSaved(null);
     setSavedDraft("");
-    setDraft(emptyDraft(vet));
+    setDraft(emptyDraft(tp, vet));
+    setFiles([]);
     setAttempt(newAttempt());
     setShown(false);
     setErr(null);
@@ -333,6 +377,7 @@ export function ProcedureTab({
     const listed = autoPrice({ ...opened, priceTouched: false }).price;
     const d = { ...opened, priceTouched: !listed || Number(listed) !== Number(opened.price) };
     setSaved(r);
+    setFiles([]);
     setDraft(d);
     setSavedDraft(JSON.stringify(d));
     setShown(false);
@@ -399,6 +444,9 @@ export function ProcedureTab({
             </div>
           ))}
         </dl>
+        <div className="mt-3 border-t border-gray-100 pt-3">
+          <VitalsFields value={draft.vitals} onChange={setVitals} last={pet.weight} disabled={busy} />
+        </div>
         <div className="mt-3 grid grid-cols-2 gap-2 border-t border-gray-100 pt-3 @min-[900px]:grid-cols-1">
           <label className="block">
             <span className={labelClass}>{tf("vet")} *</span>
@@ -440,24 +488,24 @@ export function ProcedureTab({
                 const m=item?.catalog;
                 if(!item||!m)return;
                 const product = m.product || item.name;
-                const named=productByName(stock,product,m.unit);
+                const named=productByName(stock,product,m.unit,CATEGORY_BY_TP[tp]);
                 const subtype = form?.fields.find(f => f.column === "vac")?.options?.includes(m.subtype ?? "") ? m.subtype : "";
-                const qty=presetQuantity(m.perKg,pet.weight,m.quantity);
-                setErr(m.perKg && !qty ? tv("checkWeight") : null);
+                const {dose,quantity:qty}=presetDose(m,named,weightOf(draft));
+                setErr(dose && !qty ? tv("checkWeight") : null);
                 const values={...draft.values,...(species==="other"?{vac:product}:tp===1?{vac:subtype??"",vacn:product}:{}),unit:m.unit??"",quantity:qty,ser:m.serial??"",expiry:m.expiry??""};
-                setDraft({...draft,productId:named?.id,drug:drugs ? named?.name??product : "",unitRate:tp!==1&&m.unit&&PRICE_RE.test(item.price)?item.price:undefined,price:tp!==1&&m.unit?quantityPrice(item.price,qty):PRICE_RE.test(item.price)?item.price:"",priceTouched:true,
+                setDraft({...draft,productId:named?.id,dose,drug:drugs ? named?.name??product : "",unitRate:tp!==1&&m.unit&&PRICE_RE.test(item.price)?item.price:undefined,price:tp!==1&&m.unit?quantityPrice(item.price,qty):PRICE_RE.test(item.price)?item.price:"",priceTouched:true,
                   vet:m.vets?.length&&!m.vets.includes(Number(draft.vet))?(m.vets.length===1?String(m.vets[0]):""):draft.vet,
-                  values:named?productValues(form,named,values):values});
+                  values:named?{...productValues(form,named,values),quantity:qty}:values});
               }} disabled={!!saved}><option value="" disabled>+ {title}</option>{presets.map(x=><option key={x.id} value={x.id}>{x.name} · {x.price} {currency}</option>)}</select>}
-              <StockPicker
+              {!!CATEGORY_BY_TP[tp] && <StockPicker
                 products={stock} category={CATEGORY_BY_TP[tp]} currency={currency} disabled={busy}
                 label={ts("fromStock")} hint={ts("fromStockHint")}
                 selected={draft.productId ? product ?? used[0] : undefined}
                 onPick={(p) => update(withProduct(draft, p))}
-                onClear={() => update({ ...draft, productId: undefined, drug: "", values: withoutProduct(form, draft.values) })}
+                onClear={() => update({ ...draft, productId: undefined, dose: undefined, drug: "", values: withoutProduct(form, draft.values) })}
                 status={stockIssue ? <span role="alert" className="text-red-700">{ts(stockIssue)}</span>
                   : draft.productId && ts(saved && !dirty ? "writtenOff" : "autoWriteOff", { quantity: amount(parseQuantity(draft.values.quantity ?? "") ?? 0, draft.values.unit ?? "") })}
-              />
+              />}
               {drugs && !draft.productId && (
                 <label className="block">
                   <span className={labelClass}>{tv("product")} *</span>
@@ -484,6 +532,7 @@ export function ProcedureTab({
                 baseDate={draft.date}
                 unitLocked={!!draft.productId}
               />
+              {draft.dose && <DoseHint dose={draft.dose} unit={draft.values.unit ?? ""} weight={weightOf(draft)} />}
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block">
                   <span className={labelClass}>{tf("price")} ({currency}) *</span>
@@ -508,6 +557,8 @@ export function ProcedureTab({
                 )}
               </div>
               {issue && issue !== "expiredDrug" && <p className="text-xs font-semibold text-red-600">{tv(issue)}</p>}
+              {saved && !files.length ? <RecordFiles petId={petId} procId={saved.id} />
+                : <FileQueue files={files} onChange={setFiles} onError={(m) => setErr(m || null)} disabled={busy} />}
             </div>
           )}
           {err && <div className="mt-3"><Notice>{err}</Notice></div>}
@@ -521,7 +572,7 @@ export function ProcedureTab({
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 p-2 max-sm:[&>button]:flex-auto max-sm:[&>button]:px-3 max-sm:[&>button]:text-xs">
-          <button type="button" disabled={busy || (!!saved && !dirty)} onClick={() => void save()}
+          <button type="button" disabled={busy || (!!saved && !dirty && !files.length)} onClick={() => void save()}
             className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-primary/90 disabled:opacity-50 cursor-pointer">
             {busy ? tf("saving") : tf("save")}
           </button>

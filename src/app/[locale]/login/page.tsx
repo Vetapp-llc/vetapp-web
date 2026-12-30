@@ -6,7 +6,6 @@ import { type KeyboardEvent } from "react";
 import { LocaleToggle } from "@/components/locale-toggle";
 import { ClinicAccess, PasswordToggle, Privacy } from "./ClinicAccess";
 import { useActionState, useState, useSyncExternalStore } from "react";
-import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { navigatePortal, notifySessionChanged } from "@/lib/utils/session";
@@ -144,25 +143,16 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-white via-[#f4f9ff] to-[#eaf3fd] px-4">
       <div className="w-full max-w-md">
-        <div className="flex justify-end pt-4">
-          <LocaleToggle />
-        </div>
-        {/* Logo */}
-        <div className="mb-5 flex justify-center">
-          <Link href="/">
-            <Image
-              src="/images/vetapp-logo.png"
-              alt="VetApp"
-              priority
-              width={120}
-              height={116}
-              className="invert"
-            />
-          </Link>
+        {/* The logo file is white; it works as a stencil for the brand blue. */}
+        <div className="mb-5 mt-6 flex justify-center">
+          <Link href="/" aria-label="VetApp" className="block h-[116px] w-[120px] bg-primary [mask:url(/images/vetapp-logo.png)_center/contain_no-repeat]" />
         </div>
 
         {/* Card */}
-        <div className="rounded-2xl bg-white px-5 py-6 sm:px-8 sm:py-8 shadow-[0_16px_48px_rgba(0,0,0,0.07)]">
+        <div className="relative rounded-2xl bg-white px-5 py-6 sm:px-8 sm:py-8 shadow-[0_16px_48px_rgba(0,0,0,0.07)]">
+          <div className="absolute right-4 top-4 z-40">
+            <LocaleToggle />
+          </div>
           {screen !== "login" ? (
             <ClinicAccess
               apply={screen === "apply"}
@@ -170,7 +160,7 @@ export default function LoginPage() {
             />
           ) : choices.length ? (
             <form action={action} className="grid gap-3">
-              <h1 className="text-xl font-bold text-primary-dark">
+              <h1 className="pr-20 text-xl font-bold text-primary-dark">
                 {a("selectBranch")}
               </h1>
               <p className="break-all text-sm text-foreground-muted">{email}</p>
@@ -206,7 +196,7 @@ export default function LoginPage() {
             </form>
           ) : (
             <>
-              <h1 className="text-2xl font-bold tracking-tight text-primary-dark">
+              <h1 className="pr-20 text-2xl font-bold tracking-tight text-primary-dark">
                 {t("title")}
               </h1>
               <p className="mt-1 text-sm text-foreground-muted/60">
@@ -216,6 +206,7 @@ export default function LoginPage() {
               {/* On a clinic computer, vets can switch in with their PIN. */}
               <div className="mt-6">
                 <PinQuickLogin
+                  popup
                   title={tp("quickTitle")}
                   after={
                     <div className="mt-6 flex items-center gap-3 text-xs text-foreground-muted/50">

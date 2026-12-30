@@ -540,7 +540,7 @@ export function PricesView() {
                 />
               </Field>
             )}
-            {cat==="deworm" && <Field label={visit("perKg")}>
+            {["deworm","ecto","drug","supply"].includes(cat) && <Field label={visit("perKg")}>
               <input className={inputClass} type="number" min="0.001" step="0.001" value={meta.perKg??""}
                 onChange={e=>patch({perKg:e.target.value})}/>
               <small>{visit("checkWeight")}</small>

@@ -13,9 +13,10 @@ import {
   type ProcedureRow,
 } from "@/lib/hooks/useClinicFeatures";
 import { NoteHeading, useTemplates, useLabPresets } from "../views/TemplatesView";
-import { PayUnpaidModal, PetRecords } from "./PetRecords";
+import { PayUnpaidModal, PetRecords, RecordFiles } from "./PetRecords";
+import { FileQueue, NO_VITALS, VitalsFields, uploadFiles, vitalsIssue } from "../VisitExtras";
 import { PhoneLink } from "../pages/PageChrome";
-import { inputClass, Notice, ConfirmButton, Modal } from "@/components/ui/kit";
+import { AutoTextarea, inputClass, Notice, ConfirmButton, Modal } from "@/components/ui/kit";
 import { pageCard } from "../pages/PageChrome";
 import { LabReport } from "./LabReport";
 import { PrintableDocument } from "@/components/ui/printable-document";
@@ -74,7 +75,8 @@ export function LabTab({
     [test, setTest] = useState(false);
   const [anam, setAnam] = useState(""),
     [dani, setDani] = useState(""),
-    [file, setFile] = useState<File>(),
+    [files, setFiles] = useState<File[]>([]),
+    [vitals, setVitals] = useState(NO_VITALS),
     [saved, setSaved] = useState<ProcedureRow>(),
     [pay, setPay] = useState(false),
     [busy, setBusy] = useState(false),
@@ -84,8 +86,8 @@ export function LabTab({
     guard,
     () => () =>
       !busy &&
-      ((saved && !file) ||
-        (!name && !file && !anam && !dani && !price && !selected && !rows.length) ||
+      ((saved && !files.length) ||
+        (!name && !files.length && !vitals.weight && !vitals.temperature && !anam && !dani && !price && !selected && !rows.length) ||
         window.confirm(p("discardChanges"))),
   );
   const labPrices = prices.data?.filter(
@@ -128,7 +130,7 @@ export function LabTab({
     try {
       let row = saved;
       if (!row) {
-        if (file)
+        if (files.length)
           await apiRequest("GET", "/pets/" + petId + "/files/availability");
         row = await apiRequest<ProcedureRow>(
           "POST",
@@ -144,23 +146,23 @@ export function LabTab({
             anam,
             dani,
             coment: report,
+            weight: vitals.weight.trim(),
+            temperature: vitals.temperature.trim(),
           },
           { "Idempotency-Key": attempt },
         );
         setSaved(row);
         invalidate(petId);
       }
-      if (file) {
-        const fd = new FormData();
-        fd.append("file", file);
-        await apiRequest(
-          "POST",
-          `/pets/${petId}/procedures/${row.id}/files`,
-          fd,
-        );
-        setFile(undefined);
+      if (files.length) {
+        const failed = await uploadFiles(petId, row.id, files);
+        setFiles(failed);
         qc.invalidateQueries({ queryKey: ["pet-files", petId] });
         qc.invalidateQueries({ queryKey: ["procedure-files", petId, row.id] });
+        if (failed.length) {
+          setErr(p("fileFailed", { names: failed.map((x) => x.name).join(", ") }));
+          return;
+        }
       }
       if (finish) {
         await apiRequest("POST", `/procedures/${row.id}/finish`);
@@ -177,7 +179,8 @@ export function LabTab({
     !!date &&
     !!vet &&
     /^\d+(?:\.\d{1,2})?$/.test(price) &&
-    !!(file || saved || rows.length) &&
+    !vitalsIssue(vitals) &&
+    !!(files.length || saved || rows.length) &&
     columns.every(c => c.trim() && !c.includes(" | ")) &&
     rows.every(r => r[0]?.trim() && r.every(c => !c.includes(" | ")) && (!test || r[1]));
   return (
@@ -189,6 +192,9 @@ export function LabTab({
         </p>
         <p>{pet.ownerName}</p>
         {pet.ownerPhone && <PhoneLink phone={pet.ownerPhone} />}
+        <div className="border-t border-gray-100 pt-3">
+          <VitalsFields value={vitals} onChange={setVitals} last={pet.weight} disabled={busy || !!saved} />
+        </div>
       </aside>
       <div className="min-w-0 space-y-3">
         <section className={pageCard + " p-4 text-sm space-y-3"}>
@@ -265,44 +271,8 @@ export function LabTab({
               />
             </label>
           </fieldset>
-          <label className={btn + " inline-flex items-center gap-2 focus-within:ring-2"}>
-            + {f("upload")}
-            <input
-              className="sr-only"
-              type="file"
-              accept="application/pdf,image/jpeg,image/png,image/heic,image/heif,image/webp"
-              disabled={busy || (!!saved && !file)}
-              onChange={(e) => {
-                const x = e.target.files?.[0];
-                if (!x) return;
-                if (
-                  x.size > 15 * 1024 * 1024 ||
-                  !(
-                    x.type === "application/pdf" ||
-                    /^image\/(jpeg|png|heic|heif|webp)$/.test(x.type)
-                  )
-                ) {
-                  setErr("PDF / JPG / PNG · 15 MB");
-                  e.target.value = "";
-                  return;
-                }
-                setErr("");
-                setFile(x);
-              }}
-            />
-          </label>
-          {file && (
-            <button
-              className={btn}
-              disabled={busy || (!!saved && !rows.length)}
-              onClick={() => {
-                setFile(undefined);
-                setErr("");
-              }}
-            >
-              {f("delete")} · {file.name}
-            </button>
-          )}
+          {saved && !files.length ? <RecordFiles petId={petId} procId={saved.id} />
+            : <FileQueue files={files} onChange={setFiles} onError={setErr} disabled={busy} />}
           {!saved && <fieldset disabled={busy} className="flex flex-wrap gap-2">
             {!columns.length ? <button type="button" className={btn} onClick={() => {
               setColumns([t("indicator"), t("result"), t("norm")]);
@@ -397,7 +367,7 @@ export function LabTab({
               )}
             </div>
           )}
-          {!!(rows.length || file || saved) && (
+          {!!(rows.length || files.length || saved) && (
             <fieldset
               disabled={busy || !!saved}
               className="grid gap-3 sm:grid-cols-2"
@@ -405,24 +375,23 @@ export function LabTab({
               <div>
                 <NoteHeading species={species} column="anam" label={v("anamnesis")}
                   append={text => setAnam(p => [p, text].filter(Boolean).join("\n"))} />
-                <textarea aria-label={v("anamnesis")}
-                  className={inputClass}
+                <AutoTextarea aria-label={v("anamnesis")} rows={3}
                   value={anam}
                   onChange={(e) => setAnam(e.target.value)}
                 />
               </div>
-              <label>
-                {v("prescription")}
-                <textarea
-                  className={inputClass}
+              <div>
+                <NoteHeading species={species} column="dani" label={v("prescription")}
+                  append={text => setDani(p => [p, text].filter(Boolean).join("\n"))} />
+                <AutoTextarea aria-label={v("prescription")} rows={3}
                   value={dani}
                   onChange={(e) => setDani(e.target.value)}
                 />
-              </label>
+              </div>
             </fieldset>
           )}
           {err && <Notice>{err}</Notice>}
-          {saved && !file && (
+          {saved && !files.length && (
             <p role="status" className="text-emerald-700">
               {p("savedInfo")}
             </p>
@@ -430,7 +399,7 @@ export function LabTab({
           <div className="flex flex-wrap gap-2">
             <button
               className={btn}
-              disabled={!ready || busy || (!!saved && !file)}
+              disabled={!ready || busy || (!!saved && !files.length)}
               onClick={() => save(false)}
             >
               {f("save")}
@@ -444,7 +413,7 @@ export function LabTab({
             </button>
             <button
               className={btn}
-              disabled={!saved || !!file}
+              disabled={!saved || !!files.length}
               onClick={() => setPrinting(true)}
             >
               {p("print")}
@@ -452,12 +421,12 @@ export function LabTab({
             <button
               className={btn}
               hidden={!canCollect}
-              disabled={!saved || busy || !!file || saved.phone === "1"}
+              disabled={!saved || busy || !!files.length || saved.phone === "1"}
               onClick={() => setPay(true)}
             >
               {p("confirmPayment")}
             </button>
-            {saved && <button type="button" className={btn} disabled={busy||!!file} onClick={another}>+ {p("newRecord")}</button>}
+            {saved && <button type="button" className={btn} disabled={busy||!!files.length} onClick={another}>+ {p("newRecord")}</button>}
             <ConfirmButton
               disabled={!saved || busy || saved.phone === "1"}
               confirmLabel={f("confirmDelete")}

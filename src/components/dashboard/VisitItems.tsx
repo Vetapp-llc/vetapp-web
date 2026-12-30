@@ -1,12 +1,13 @@
 "use client";
-import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { inputClass, Notice } from "@/components/ui/kit";
-import { useTemplates } from "./views/TemplatesView";
+import { inputClass } from "@/components/ui/kit";
 import type { PriceItem, VisitLine } from "@/lib/hooks/useClinicFeatures";
 import type { StockProduct } from "@/lib/types/api";
 import { unitLabel } from "./ProcedureFieldInputs";
-import { StockPicker } from "./StockPicker";
+import { useStockItems } from "./StockPicker";
+import { SearchAdd, type SearchItem } from "./SearchAdd";
+
+const MONEY_RE = /^\d{1,9}(\.\d{1,2})?$/;
 
 export function matchesSpecies(x: PriceItem, species: string) {
   return (
@@ -33,184 +34,92 @@ export function lineTotal(x: VisitLine) {
     ) / 100
   );
 }
-export function VisitItems({
-  stock,
-  addProduct,
-  prices,
-  species,
-  lines,
-  add,
-  change,
-  currency,
-  disabled,
-}: {
+
+/** A line on the visit form. The dose per kilogram is worked with here only; it is not saved. */
+export interface FormLine extends VisitLine { dose?: string }
+
+/** The lines as the server keeps them. */
+export function savedForm(lines: FormLine[]): VisitLine[] {
+  return lines.map((x) => {
+    const line: FormLine = { ...x };
+    delete line.dose;
+    return line;
+  });
+}
+
+/** Where a dose by weight came from, or what is missing to work it out. */
+export function DoseHint({ dose, unit, weight }: { dose: string; unit: string; weight: string }) {
+  const v = useTranslations("visit");
+  const values = { rate: dose, unit: unit && unitLabel(unit, v) };
+  return weight
+    ? <span className="block text-xs text-primary">{v("dose", { ...values, weight })}</span>
+    : <span role="alert" className="block text-xs font-semibold text-amber-700">{v("doseNeedsWeight", values)}</span>;
+}
+
+/** The medicines and supplies of a visit, from the warehouse and the price list. */
+export function VisitItems({ stock, addProduct, prices, lines, add, change, currency, disabled, weight }: {
   stock: StockProduct[] | undefined;
   addProduct: (p: StockProduct) => void;
+  /** Medicines and supplies of the price list. */
   prices: PriceItem[];
-  species: string;
-  lines: VisitLine[];
-  add: (items: PriceItem[]) => void;
-  change: (lines: VisitLine[]) => void;
+  lines: FormLine[];
+  add: (item: PriceItem) => void;
+  change: (lines: FormLine[]) => void;
   currency: string;
   disabled: boolean;
+  weight: string;
 }) {
-  const c = useTranslations("catalog"),
-    t = useTranslations("templates"),
-    s = useTranslations("stock"),
-    v = useTranslations("visit"),
-    f = useTranslations("features");
-  const templates = useTemplates();
-  const [selected, select] = useState<number[]>([]),
-    [error, fail] = useState(false);
-  const [missing, setMissing] = useState<number[]>([]);
-  function append(ids: number[]) {
-    const items = ids
-      .map((id) => prices.find((p) => p.id === id))
-      .filter((p): p is PriceItem => !!p);
-    setMissing(ids.filter(id => !items.some(p => p.id === id)));
-    if (
-      items.some((p) => !/^\d{1,9}(\.\d{1,2})?$/.test(p.price))
-    ) {
-      fail(true);
-      return;
-    }
-    fail(false);
-    if (items.length) add(items);
-  }
-  function exclude(excluded: boolean) {
-    change(
-      lines.map((x, i) => (selected.includes(i) ? { ...x, excluded } : x)),
-    );
-    select([]);
-  }
+  const c = useTranslations("catalog");
+  const s = useTranslations("stock");
+  const v = useTranslations("visit");
+  const f = useTranslations("features");
+  const stockItems = useStockItems();
+  const items: SearchItem[] = [
+    ...stockItems(stock, currency, addProduct),
+    ...prices.map((p) => ({
+      key: `price-${p.id}`,
+      label: p.name,
+      detail: c(p.catalog?.category === "supply" ? "supply" : "drug"),
+      disabled: !MONEY_RE.test(p.price),
+      aside: <span className="block font-semibold tabular-nums text-primary-dark">{p.price} {currency}</span>,
+      onPick: () => add(p),
+    })),
+  ];
+  const patch = (i: number, next: Partial<FormLine>) => change(lines.map((x, j) => (i === j ? { ...x, ...next } : x)));
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-3">
-      <StockPicker products={stock} currency={currency} disabled={disabled} onPick={addProduct}
-        label={s("usedProducts")} hint={s("fromStockHint")} />
-      <div className="grid gap-2 sm:grid-cols-2">
-        <select
-          aria-label={t("apply") + " · " + t("procedure")}
-          className={inputClass}
-          value=""
-          onChange={(e) => {
-            const x = templates.data?.find(
-              (x) => x.id === Number(e.target.value),
-            );
-            if (x) append(x.data.prices);
-          }}
-        >
-          <option value="" disabled>
-            + {t("procedure")} · {t("title")}
-          </option>
-          {templates.data
-            ?.filter(
-              (x) =>
-                x.kind === "procedure" && [species, "all"].includes(x.species),
-            )
-            .map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-        </select>
-        {["other", "drug", "supply"].map((group) => (
-          <select
-            key={group}
-            aria-label={c(group)}
-            className={inputClass}
-            value=""
-            onChange={(e) => append([Number(e.target.value)])}
-          >
-            <option disabled value="">
-              + {c(group)}
-            </option>
-            {prices
-              .filter((p) => (p.catalog?.category || "other") === group)
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} · {p.price} {currency}
-                </option>
-              ))}
-          </select>
-        ))}
-      </div>
-      {!!missing.length && <Notice>{c("unavailableItems")} {missing.map(id => "#" + id).join(", ")}</Notice>}
-      {error && <Notice>{c("missing")}</Notice>}
-      {!!lines.length && (
-        <>
-          <div className="flex gap-3 text-sm text-primary font-semibold">
-            <button
-              type="button"
-              disabled={!selected.length}
-              className="disabled:opacity-50"
-              onClick={() => exclude(true)}
-            >
-              {c("exclude")}
-            </button>
-            {lines.some((x) => x.excluded) && (
-              <button
-                type="button"
-                disabled={!selected.length}
-                onClick={() => exclude(false)}
-              >
-                {c("include")}
-              </button>
-            )}
-          </div>
+    <fieldset disabled={disabled} className="min-w-0">
+      <SearchAdd items={items} showLabel={false} label={v("searchProducts")} placeholder={v("searchProducts")} hint={stock?.length ? s("fromStockHint") : undefined} disabled={disabled} />
+      {!lines.length ? (
+        <p className="mt-3 rounded-xl border-2 border-dashed border-gray-200 py-8 text-center text-sm text-foreground-muted/60">{v("noProductsYet")}</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-100">
           {lines.map((x, i) => (
-            <div
-              key={i}
-              className="flex flex-wrap items-center gap-2 text-sm border-b border-gray-100 pb-2"
-            >
-              <label className="flex gap-2 items-center mr-auto">
+            <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 text-sm">
+              <div className="min-w-40 flex-1">
+                <span className={`font-semibold [overflow-wrap:anywhere] ${x.excluded ? "text-gray-500 line-through" : "text-primary-dark"}`}>{x.name}</span>
+                <span className="block text-xs text-foreground-muted">{x.unitPrice} {currency}{x.unit && ` / ${unitLabel(x.unit, v)}`}{x.productId ? ` · ${v("fromStock")}` : ""}</span>
+                {x.dose && <DoseHint dose={x.dose} unit={x.unit} weight={weight} />}
+              </div>
+              <span className="flex items-center gap-1.5">
                 <input
-                  type="checkbox"
-                  checked={selected.includes(i)}
-                  onChange={(e) =>
-                    select(
-                      e.target.checked
-                        ? [...selected, i]
-                        : selected.filter((n) => n !== i),
-                    )
-                  }
+                  aria-label={`${c("quantity")} ${x.name}`}
+                  className={`${inputClass} !mt-0 !w-20 text-right ${validLine(x) ? "" : "border-red-400"}`}
+                  inputMode="decimal"
+                  value={x.quantity}
+                  aria-invalid={!validLine(x)}
+                  onChange={(e) => patch(i, { quantity: e.target.value, dose: undefined })}
                 />
-                <span
-                  className={x.excluded ? "line-through text-gray-500" : ""}
-                >
-                  {x.name} · {x.unitPrice} {currency}
-                </span>
-              </label>
-              <input
-                aria-label={c("quantity") + " " + x.name}
-                className={inputClass + " max-w-20"}
-                inputMode="decimal"
-                value={x.quantity}
-                aria-invalid={!validLine(x)}
-                onChange={(e) =>
-                  change(
-                    lines.map((l, j) =>
-                      i === j ? { ...l, quantity: e.target.value } : l,
-                    ),
-                  )
-                }
-              />
-              {x.unit && unitLabel(x.unit, v)}
-              <b className="min-w-16 text-right">
-                {validLine(x) ? lineTotal(x) + " " + currency : "—"}
-              </b>
-              <button
-                type="button"
-                onClick={() => {
-                  change(lines.filter((_, j) => i !== j));
-                  select([]);
-                }}
-                className="p-2 text-red-700"
-              >
-                {f("delete")}
+                <span className="w-14 text-xs text-foreground-muted">{x.unit && unitLabel(x.unit, v)}</span>
+              </span>
+              <b className="w-20 text-right tabular-nums text-primary-dark">{x.excluded ? `0 ${currency}` : validLine(x) ? `${lineTotal(x)} ${currency}` : "—"}</b>
+              <button type="button" onClick={() => patch(i, { excluded: !x.excluded })} className="text-xs font-semibold text-primary hover:underline cursor-pointer">
+                {c(x.excluded ? "include" : "exclude")}
               </button>
-            </div>
+              <button type="button" aria-label={`${f("delete")} ${x.name}`} title={f("delete")} onClick={() => change(lines.filter((_, j) => i !== j))}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-lg text-foreground-muted/60 hover:bg-red-50 hover:text-red-600 cursor-pointer">×</button>
+            </li>
           ))}
-        </>
+        </ul>
       )}
     </fieldset>
   );

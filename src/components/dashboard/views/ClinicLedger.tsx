@@ -8,6 +8,7 @@ import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { Link } from "@/i18n/navigation";
 import { petHref } from "@/lib/utils/routes";
 import { inputClass, Notice } from "@/components/ui/kit";
+import { QueueList, useWaitingForMe } from "../Reception";
 
 type Row = {
   id: number;
@@ -67,7 +68,16 @@ export function ClinicLedger({ view }: { view: "expenses" | "reminders" }) {
     }
   }
   const money = (n: number) => (n / 100).toFixed(2) + " " + currency;
+  const waiting = useWaitingForMe();
+  const reception = useTranslations("reception");
   return (
+    <>
+    {!expense && waiting.length > 0 && (
+      <section className="mb-4 rounded-2xl border border-amber-200 bg-white p-5">
+        <h2 className="text-base font-bold text-amber-900">{reception("waiting")} · {waiting.length}</h2>
+        <QueueList rows={waiting} empty="" />
+      </section>
+    )}
     <section className="rounded-2xl bg-white p-5 space-y-4 text-sm">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-bold text-primary-dark">
@@ -179,5 +189,6 @@ export function ClinicLedger({ view }: { view: "expenses" | "reminders" }) {
         </p>
       )}
     </section>
+    </>
   );
 }

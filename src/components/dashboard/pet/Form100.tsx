@@ -10,12 +10,13 @@ import {
   localizeSpeciesValue,
 } from "@/lib/utils/localize";
 
-export function Form100({ pet, close }: { pet: PetDetail; close: () => void }) {
+/** A draft form filled from a record; `name` is its title. */
+export function Form100({ name: form, pet, close }: { name: string; pet: PetDetail; close: () => void }) {
   const locale = useLocale();
   const [title, record, history, diagnosis, care, vet, print, discard] =
     locale === "ka"
       ? [
-          "ფორმა 100 · სამუშაო ვერსია",
+          `${form} · სამუშაო ვერსია`,
           "ჩანაწერი",
           "ანამნეზი",
           "დიაგნოზი",
@@ -26,7 +27,7 @@ export function Form100({ pet, close }: { pet: PetDetail; close: () => void }) {
         ]
       : locale === "ru"
         ? [
-            "Форма 100 · Черновик",
+            `${form} · Черновик`,
             "Запись",
             "Анамнез",
             "Диагноз",
@@ -36,7 +37,7 @@ export function Form100({ pet, close }: { pet: PetDetail; close: () => void }) {
             "Сбросить изменения?",
           ]
         : [
-            "Form 100 · Draft",
+            `${form} · Draft`,
             "Record",
             "History",
             "Diagnosis",

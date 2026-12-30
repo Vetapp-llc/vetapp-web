@@ -32,6 +32,8 @@ export function missingFields(values: Record<string, string>, form: ProcedureFor
 /** Clears a dependent select whose value no longer fits its parent. */
 export function withDependents(form: ProcedureForm | undefined, values: Record<string, string>, changed: string): Record<string, string> {
   const next = { ...values };
+  // Another kind of mark: letters typed for it cannot be a chip number.
+  if (changed === "vac" && form?.tp === 115 && markKind(next.vac) === MARK_CHIP && /\D/.test(next.chip ?? "")) next.chip = "";
   for (const f of form?.fields ?? []) {
     if (f.depends_on === changed && next[f.column] && !optionsFor(f, next).includes(next[f.column])) next[f.column] = "";
   }
@@ -111,9 +113,28 @@ export function detailIssue(values: Record<string, string>, date: string | undef
   return null;
 }
 
-export function fieldLabel(f: FormField, t: VisitT): string {
-  if (f.column === "chip") return t("chipNumberLabel");
-  if (f.column === "vac2" && f.label === "ჩიპის განთავსების ადგილი") return t("chipSite");
+/** How an animal is marked: the stored (Georgian) kinds and their message keys. */
+export const MARK_CHIP = "მიკროჩიპი";
+export const MARK_KINDS = { [MARK_CHIP]: "markChip", "ტატუ": "markTattoo", "საჭდე": "markRing", "მარკირება": "markSign" } as const;
+
+/** The kind a marking record holds; older records are all microchips. */
+export function markKind(vac: string | undefined): keyof typeof MARK_KINDS {
+  return vac && vac in MARK_KINDS ? (vac as keyof typeof MARK_KINDS) : MARK_CHIP;
+}
+
+export function markLabel(vac: string | undefined, t: VisitT): string {
+  return t(MARK_KINDS[markKind(vac)] as "markChip");
+}
+
+/** `values` is the record the field belongs to: a mark has a sign, a chip a chip number. */
+export function fieldLabel(f: FormField, t: VisitT, values?: Record<string, string>): string {
+  if (f.column === "chip") {
+    const kind = markKind(values?.vac);
+    return kind === MARK_CHIP ? t("chipNumberLabel") : kind === "მარკირება" ? t("markSignLabel") : t("markNumber");
+  }
+  if (f.column === "vac2" && f.label === "ჩიპის განთავსების ადგილი") return markKind(values?.vac) === MARK_CHIP ? t("chipSite") : t("markSite");
+  if (f.options?.includes(MARK_CHIP)) return t("markKind");
+  if (f.column === "nout" && f.label === "კომენტარი") return t("ownerComment");
   const key = COLUMN_LABEL_KEYS[f.column];
   if (key) return t(key);
   if (f.column === "ser" && f.kind === "text" && f.label === "სერია") return t("serial");
@@ -175,6 +196,21 @@ export function ProcedureFieldInputs({
           </div>
         );
       case "select": {
+        if (f.options?.includes(MARK_CHIP)) {
+          return (
+            <div key={f.column} className="sm:col-span-2">
+              <span className={label}>{fieldLabel(f, t)}</span>
+              <div role="radiogroup" aria-label={fieldLabel(f, t)} className="mt-1 flex flex-wrap gap-2">
+                {f.options.map((o) => (
+                  <button key={o} type="button" role="radio" aria-checked={markKind(value) === o} onClick={() => onChange(f.column, o)}
+                    className={`rounded-lg border px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${markKind(value) === o ? "border-primary bg-primary text-white" : "border-gray-200 bg-white text-primary-dark hover:border-primary/40"}`}>
+                    {markLabel(o, t)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        }
         const opts = optionsFor(f, values);
         // Keep a legacy value that is no longer in the list selectable.
         const all = value && !opts.includes(value) ? [value, ...opts] : opts;
@@ -270,8 +306,8 @@ export function ProcedureFieldInputs({
       default:
         return (
           <label key={f.column} className="block">
-            <span className={label}>{fieldLabel(f, t)}{req}</span>
-            <input type="text" value={value} onChange={(e) => onChange(f.column, e.target.value)} className={input} />
+            <span className={label}>{fieldLabel(f, t, values)}{req}</span>
+            <input type="text" value={value} onChange={(e) => onChange(f.column, f.column === "chip" && markKind(values.vac) === MARK_CHIP ? e.target.value.replace(/\D/g, "") : e.target.value)} className={input} />
           </label>
         );
     }

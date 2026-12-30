@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { apiRequest } from "@/lib/api/request";
 import { useStaff } from "@/lib/hooks/useClinicFeatures";
@@ -13,7 +13,7 @@ const kinds = ["waiting", "booked", "late", "checkout"] as const;
 type Kind = (typeof kinds)[number];
 const stockKinds = { stock_low: "alertLow", stock_expiring: "alertExpiring", stock_expired: "alertExpired" } as const;
 type StockKind = keyof typeof stockKinds;
-type VisitEvent = { procedureId?: number; key: string; kind: Kind; pet: string; name?: string; text: string };
+type VisitEvent = { procedureId?: number; key: string; kind: Kind; pet: string; name?: string; text: string; note?: string };
 type Event = VisitEvent
   | { key: string; kind: StockKind; items: { name: string; expiry: string; quantity: number; unit: string }[] };
 type Settings = {
@@ -38,6 +38,8 @@ export function Alerts({ onStock }: { onStock?: () => void }) {
   const dismissed = useRef(new Set<string>());
   const storageKey = "dismissed-alerts-" + id;
   const audio = useRef<AudioContext | null>(null);
+  const seenWaiting = useRef("");
+  const qc = useQueryClient();
   useEffect(() => {
     let active = true,
       running = false;
@@ -60,6 +62,12 @@ export function Alerts({ onStock }: { onStock?: () => void }) {
       try {
         const events = await apiRequest<Event[]>("GET", "/staff/alerts");
         if (!active) return;
+        // Someone arrived, or was taken in: the lists on screen follow at once.
+        const waiting = events.filter(e => e.kind === "waiting").map(e => e.key).join();
+        if (seenWaiting.current !== waiting) {
+          seenWaiting.current = waiting;
+          void qc.invalidateQueries({ queryKey: ["visit-queue"] });
+        }
         const pending = events.filter(e => !dismissed.current.has(e.key));
         set(pending);
         if (!pending.some(e => !sounded.has(e.key))) return;
@@ -84,18 +92,20 @@ export function Alerts({ onStock }: { onStock?: () => void }) {
     void poll();
     const timer = setInterval(poll, 10000);
     window.addEventListener("focus", poll);
+    window.addEventListener("vetapp-queue", poll);
     document.addEventListener("visibilitychange", poll);
     return () => {
       active = false;
       clearInterval(timer);
       window.removeEventListener("focus", poll);
+      window.removeEventListener("vetapp-queue", poll);
       document.removeEventListener("visibilitychange", poll);
       window.removeEventListener("pointerdown", enable);
       window.removeEventListener("keydown", enable);
       void audio.current?.close();
       audio.current = null;
     };
-  }, [id, storageKey]);
+  }, [id, storageKey, qc]);
   const [all, showAll] = useState(false);
   const dismiss = (...keys: string[]) => {
     keys.forEach(key => dismissed.current.add(key));
@@ -127,10 +137,10 @@ export function Alerts({ onStock }: { onStock?: () => void }) {
                   href={
                     petHref(e.pet) + (e.kind === "checkout"
                       ? "?checkout=1" + (e.procedureId ? "&procedure=" + e.procedureId : "")
-                      : "?appointments=1") + "&alert=" + encodeURIComponent(e.key)
+                      : e.kind === "waiting" ? "?waiting=1" : "?appointments=1") + "&alert=" + encodeURIComponent(e.key)
                   }
                 >
-                  {e.text || t(e.kind)} · {e.name || "#" + e.pet}
+                  {e.text || t(e.kind)} · {e.name || "#" + e.pet}{e.note && <span className="font-normal text-foreground-muted"> — {e.note}</span>}
                 </Link>
                 <button type="button" aria-label={ts("dismiss")} className="px-2.5 py-1.5 text-lg leading-none text-foreground-muted hover:text-primary-dark cursor-pointer" onClick={() => dismiss(e.key)}>×</button>
               </div>
@@ -168,15 +178,8 @@ export function Alerts({ onStock }: { onStock?: () => void }) {
     </>
   );
 }
-export function AlertAction({
-  kind,
-  pet,
-  vet,
-}: {
-  kind: "waiting" | "checkout";
-  pet: string;
-  vet?: string;
-}) {
+/** Sends the patient's bill to the front desk. */
+export function CheckoutAlert({ pet }: { pet: string }) {
   const t = useTranslations("operations"),
     [state, set] = useState("");
   return (
@@ -187,7 +190,7 @@ export function AlertAction({
       onClick={async () => {
         set("busy");
         try {
-          await apiRequest("POST", "/staff/alerts", { kind, pet, vet });
+          await apiRequest("POST", "/staff/alerts", { kind: "checkout", pet });
           set("done");
         } catch {
           set("error");
@@ -195,7 +198,7 @@ export function AlertAction({
       }}
     >
       {state === "done" ? "✓ " : state === "error" ? "! " : ""}
-      {t(kind === "waiting" ? "arrived" : "send")}
+      {t("send")}
     </Button>
   );
 }

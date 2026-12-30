@@ -154,7 +154,7 @@ export function ClinicAccess({
   );
   return (
     <section className="text-primary-dark">
-      <h1 className="text-xl font-bold">{t(apply ? "apply" : "recover")}</h1>
+      <h1 className="pr-20 text-xl font-bold">{t(apply ? "apply" : "recover")}</h1>
       <p role="status" className="text-sm text-foreground-muted mt-2">
         {t(
           step === "done"

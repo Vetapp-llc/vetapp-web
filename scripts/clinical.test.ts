@@ -36,11 +36,12 @@ test("lab reprints preserve abnormal flags, extra columns and legacy notes",()=>
 });
 
 import {presetQuantity,quantityPrice} from "../src/lib/utils/visitQuantity";
-test("clinic quantity rules use measured kg, preserve fixed amounts and require review when precision is insufficient",()=>{
+test("clinic quantity rules use measured kg, preserve fixed amounts and round to a thousandth",()=>{
   assert.equal(presetQuantity("0.25","12,5კგ"),"3.125");
   assert.equal(presetQuantity("0.25","12 kg"),"3");
   assert.equal(presetQuantity("0.25","12 lb"),"");
-  assert.equal(presetQuantity("0.025","12.35"),"");
+  assert.equal(presetQuantity("0.025","12.35"),"0.309");
+  assert.equal(presetQuantity("2","4.55"),"9.1");
   assert.equal(presetQuantity("0,25","4.5"),"1.125");
   assert.equal(presetQuantity(undefined,"2","0.5"),"0.5");
   assert.equal(presetQuantity("0.01",undefined,"1"),"");

@@ -146,3 +146,7 @@ export type StockProduct = Required<Omit<RawProduct, "purchasePrice">> & Pick<Ra
 export type StockCategory = StockProduct["category"];
 export type StockReport = Schemas["internal_handlers.StockReportResponse"];
 export type StockHistoryRow = Schemas["internal_handlers.StockHistoryRow"];
+
+// Reception
+type RawQueueItem = Schemas["internal_handlers.QueueItem"];
+export type QueueItem = Required<Omit<RawQueueItem, "state">> & { state: "waiting" | "visit" | "done" };

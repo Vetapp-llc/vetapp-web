@@ -5,28 +5,34 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@/i18n/navigation";
-import { apiRequest } from "@/lib/api/request";
+import { apiRequest, todayGeorgia } from "@/lib/api/request";
 import { useOwnerDetail, usePetDetail } from "@/lib/hooks/useClinicData";
 import { usePermissions,type ProcedureRow, usePetProcedures, useUnpaidProcedures } from "@/lib/hooks/useClinicFeatures";
 import { localizeProcedureType, localizeSex, localizeSpeciesValue, speciesEmoji, speciesKey } from "@/lib/utils/localize";
-import { ageParts, ownerHref, petHref, visitHref } from "@/lib/utils/routes";
+import { ageParts, ownerHref, visitHref } from "@/lib/utils/routes";
 import { PetFiles, PetRecords } from "../pet/PetRecords";
 import { AllergiesPanel, BookAppointmentModal, CertificateModal, PetAppointments } from "../pet/PetExtras";
 import { Form100 } from "../pet/Form100";
 import { LabTab } from "../pet/LabTab";
 import { ProcedureTab } from "../pet/ProcedureTab";
-import { Notice } from "@/components/ui/kit";
+import { Button, ConfirmButton, Field, Modal, Notice, inputClass } from "@/components/ui/kit";
+import { PetArrival } from "../Reception";
+import { MARK_CHIP, markKind } from "../ProcedureFieldInputs";
 import { PageHeader, PhoneLink, Skeleton, Tabs, pageCard, sectionTitle } from "./PageChrome";
 import { useRegister } from "../FiscalCheckout";
 
 const filters = {
   vaccination: 1, ecto: 11, deworm: 12, lab: "lab", surgery: 110, chip: 115, history: undefined,
 } as const;
+/** The tabs that record their own kind of procedure. */
+type FormTab = "vaccination" | "ecto" | "deworm" | "surgery" | "chip";
+const hasForm = (tab: string): tab is FormTab => ["vaccination", "ecto", "deworm", "surgery", "chip"].includes(tab);
 type Tab = keyof typeof filters | "card" | "files" | "allergies" | "appointments";
 
 const field = "mt-1 min-w-0 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-base md:text-sm text-primary-dark transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15";
 const cardGrid = "grid items-stretch @min-[620px]:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] @min-[920px]:grid-cols-[minmax(0,26fr)_minmax(0,36fr)_minmax(0,38fr)]";
 const visitsColumn = "@min-[620px]:col-span-2 @min-[920px]:col-span-1";
+const chipInput = "block min-w-0 w-full rounded-lg bg-transparent px-2.5 py-1.5 text-base md:text-sm text-primary-dark focus:outline-none disabled:bg-gray-50";
 const fieldLabel = "text-xs font-medium text-foreground-muted";
 
 function round2(v: number) {
@@ -39,7 +45,7 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
   const t = useTranslations("pages");
   const tf = useTranslations("features");
   const qc = useQueryClient();
-  const { data: pet, isLoading, isError } = usePetDetail(petId, ownerProof);
+  const { data: pet, isLoading } = usePetDetail(petId, ownerProof);
   const guard = useRef<(() => boolean) | null>(null);
   useEffect(() => {
     const check = (e: Event) => {
@@ -60,7 +66,7 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
   }, [savedAt]);
   const locale=useLocale();
   const [labKey,newLab]=useState(0);
-  const [formOpen,openForm]=useState(false);
+  const [formOpen,openForm]=useState("");
   const [bookOpen, setBookOpen] = useState(false);
   const [certOpen, setCertOpen] = useState(false);
 
@@ -77,7 +83,8 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
       </div>
     );
   }
-  if (isError || !pet) {
+  // A failed refresh keeps the card, and what was typed on it.
+  if (!pet) {
     return (
       <div className="@container mx-auto max-w-[1680px] px-3 py-3 sm:px-4">
         <PageHeader crumbs={[{ label: t("notFound") }]} />
@@ -96,13 +103,16 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
       <h1 className="sr-only">{pet.name} · {t("patientCard")}</h1>
       <PageHeader actions={(
         <div className="flex max-w-full flex-wrap gap-2 @max-[680px]:w-full @max-[380px]:[&>button]:px-2 @max-[380px]:[&>button]:text-xs">
-          <button type="button" onClick={() => openForm(true)} className="rounded-lg border border-primary/30 bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5 cursor-pointer">
-            {locale==="ka"?"ფორმა 100":locale==="ru"?"Форма 100":"Form 100"}
-          </button>
+          {/* Russian clinics use their own set of forms instead of form 100. */}
+          {(locale === "ru" ? ["Форма №1", "Форма №4", "Форма №5а"] : [locale === "ka" ? "ფორმა 100" : "Form 100"]).map((name) => (
+            <button key={name} type="button" onClick={() => openForm(name)} className="rounded-lg border border-primary/30 bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5 cursor-pointer">
+              {name}
+            </button>
+          ))}
           <button type="button" onClick={() => setCertOpen(true)} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-semibold text-primary-dark transition-colors hover:bg-gray-50 cursor-pointer">
             {tf("certificate")}
           </button>
-          {access.procedures && tab !== "card" && tab !== "surgery" && tab !== "chip" && (
+          {access.procedures && (tab === "history" || tab === "files" || tab === "allergies" || tab === "appointments") && (
             <Link href={visitHref(id, ownerProof)} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-bold text-white transition-colors hover:bg-primary/90">
               + {t("addVisit")}
             </Link>
@@ -125,17 +135,18 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
           ["card", t("cardTab")], ["vaccination", t("vaccinationTab")],
           ["ecto", t("ectoTab")], ["deworm", t("dewormTab")],
           ["lab", t("labTab")], ["surgery", t("surgeryTab")],
-          ["chip", t("chipping")], ["history", t("visitsTab")], ["files", t("filesTab")],
+          ["chip", t("chipping")], ["files", t("filesTab")],
           ["allergies", tf("allergies")], ["appointments", tf("appointments")],
         ]}
       />
 
       <div className={tab === "card" ? "flex flex-1 flex-col" : "hidden"}>
         <PetCard
-          key={JSON.stringify([pet.name, pet.species, pet.breed, pet.sex, pet.color, pet.birth, pet.chip, pet.chipDate, pet.cast, pet.castDate, pet.weight, pet.died, pet.diedOn, pet.notes])}
+key={id}
           pet={{
             id, name: pet.name, species: pet.species, breed: pet.breed, sex: pet.sex, color: pet.color,
             birth: pet.birth ?? "", chip: pet.chip, chipDate: pet.chipDate ?? "", cast: pet.cast ?? "", castDate: pet.castDate ?? "",
+            passport: pet.passport ?? "", passportExpiry: pet.passportExpiry ?? "",
             weight: pet.weight ?? "", died: !!pet.died, diedOn: pet.diedOn ?? "", notes: pet.notes ?? "",
             ownerName: pet.ownerName, ownerPersonalId: pet.ownerPersonalId, ownerPhone: pet.ownerPhone, ownerEmail: pet.ownerEmail,
           }}
@@ -152,10 +163,10 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
 
       {tab === "files" && (
         <section className={`${pageCard} p-4`}>
-          <PetFiles petId={id} />
+          <PetFiles petId={id} ownerId={proof} species={speciesKey(pet.species)} neuteringLabel={neuteringLabel} />
         </section>
       )}
-      {access.procedures && (tab === "vaccination" || tab === "ecto" || tab === "deworm") && !focus && (
+      {access.procedures && hasForm(tab) && !focus && (
         <ProcedureTab
           guard={guard}
           key={tab}
@@ -164,20 +175,21 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
           petId={id}
           species={speciesKey(pet.species)}
           ownerProof={proof}
-          title={t(`${tab}Tab`)}
+          title={tab === "surgery" ? neuteringLabel : tab === "chip" ? t("chipping") : t(`${tab}Tab`)}
           neuteringLabel={neuteringLabel}
           onDone={() => { setFocus(undefined); setTab("card"); }}
         />
       )}
       {access.procedures && tab === "lab" && <LabTab key={labKey} another={()=>newLab(k=>k+1)} pet={pet} petId={id} owner={proof} guard={guard} done={() => setTab("card")} neuteringLabel={neuteringLabel} />}
-      {(!access.procedures||tab !== "lab") && tab !== "card" && tab !== "files" && tab !== "allergies" && tab !== "appointments" && !(access.procedures && (tab === "vaccination" || tab === "ecto" || tab === "deworm") && !focus) && (
+      {(!access.procedures||tab !== "lab") && tab !== "card" && tab !== "files" && tab !== "allergies" && tab !== "appointments" && !(access.procedures && hasForm(tab) && !focus) && (
         <section className={`${pageCard} p-5`}>
-          {access.procedures && tab === "chip" && (
-            <Link href={visitHref(id, ownerProof, 115)} className="mb-4 mr-4 inline-flex items-center rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary/90">
-              + {pet.chip ? t("repeatChip") : t("chipping")}
-            </Link>
-          )}
-          {focus && <button type="button" className="mb-4 text-sm font-semibold text-primary hover:underline" onClick={() => { setFocus(undefined); setTab("history"); }}>← {t("allHistory")}</button>}
+          {focus ? <button type="button" className="mb-4 text-sm font-semibold text-primary hover:underline cursor-pointer" onClick={() => { setFocus(undefined); setTab("history"); }}>← {t("allHistory")}</button>
+            : tab === "history" && (
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <button type="button" className="text-sm font-semibold text-primary hover:underline cursor-pointer" onClick={() => setTab("card")}>← {t("cardTab")}</button>
+                <h2 className="text-base font-bold text-primary-dark">{t("allHistory")}</h2>
+              </div>
+            )}
           <PetRecords neuteringLabel={neuteringLabel} key={tab + (focus?.id ?? "")} filter={filters[tab]} focus={focus} petId={id} species={speciesKey(pet.species)} />
         </section>
       )}
@@ -208,7 +220,7 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
           }}
         />
       )}
-      {formOpen && <Form100 pet={pet} close={()=>openForm(false)} />}
+      {formOpen && <Form100 key={formOpen} name={formOpen} pet={pet} close={()=>openForm("")} />}
       {certOpen && <CertificateModal petId={id} ownerId={proof} onClose={() => setCertOpen(false)} />}
     </div>
   );
@@ -219,6 +231,7 @@ export function PetPage({ petId, ownerProof }: { petId: string; ownerProof?: str
 interface CardPet {
   id: string; name: string; species: string; breed: string; sex: string; color: string;
   birth: string; chip: string; chipDate: string; cast: string; castDate: string;
+  passport: string; passportExpiry: string;
   weight: string; died: boolean; diedOn: string; notes: string;
   ownerName: string; ownerPersonalId: string; ownerPhone: string; ownerEmail: string;
 }
@@ -235,17 +248,26 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
   const locale = useLocale();
   const access=usePermissions();
   const currency = useRegister().data?.enabled ? "₽" : "₾";
-  const initial = useMemo(() => ({
+  const loaded = useMemo(() => ({
     name: pet.name, pet: pet.species.trim(), variety: pet.breed, sex: localizeSex(pet.sex, "ka"), color: pet.color,
     date: pet.birth, chip: pet.chip, chipd: pet.chipDate, cast: pet.cast, castdate: pet.castDate,
     weight: pet.weight, died: pet.died, diedOn: pet.diedOn, notes: pet.notes,
   }), [pet]);
+  // What the server holds, as far as this form knows. When it changes — a
+  // visit saved a new weight — the fields nobody touched follow it.
+  const [initial, setInitial] = useState(loaded);
   const [f, setF] = useState(initial);
+  const [seen, setSeen] = useState(JSON.stringify(loaded));
+  if (JSON.stringify(loaded) !== seen) {
+    setSeen(JSON.stringify(loaded));
+    setInitial(loaded);
+    setF({ ...loaded, ...Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== initial[k as keyof typeof f])) });
+  }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const { data: owner } = useOwnerDetail(pet.ownerPersonalId || null);
   // Filter on the server so an older procedure remains accessible beyond page one.
-  const chipRecord = usePetProcedures(pet.id, 1, 115).data?.data[0];
+  const chipRecord = usePetProcedures(pet.id, 1, 115).data?.data.find((r) => markKind(r.vac) === MARK_CHIP);
   const castRecord = usePetProcedures(pet.id, 1, 110).data?.data[0];
   const castLabel = f.sex === FEMALE ? t("spaying") : f.sex === MALE ? t("castration") : tf("neutered");
   const procedureLink = (record: ProcedureRow, label: string) => (
@@ -271,15 +293,19 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
     if (f.cast) set("cast", sex === FEMALE ? "სტერილიზაცია" : "კასტრაცია");
   };
 
-  const save = async () => {
+  const save = async (extra: Partial<typeof f> = {}) => {
     setBusy(true);
     setErr(null);
     try {
-      const changes = Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== initial[k as keyof typeof f]));
+      const changes = Object.fromEntries(Object.entries({ ...f, ...extra }).filter(([k, v]) => v !== initial[k as keyof typeof f]));
       await apiRequest("PUT", `/pets/${pet.id}`, changes);
+      setInitial({ ...f, ...extra });
+      setF({ ...f, ...extra });
       onSaved();
+      return true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : tf("error"));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -296,7 +322,7 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
               {speciesEmoji(f.pet)}
             </div>
             <div className="min-w-0">
-              <h2 className="text-lg font-bold text-primary-dark">{f.name || pet.name}</h2>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-primary-dark"><span className="min-w-0 [overflow-wrap:anywhere]">{f.name || pet.name}</span><Passport state={pet.passport} expiry={pet.passportExpiry} /></h2>
               <p className="text-sm text-foreground-muted">{f.variety || localizeSpeciesValue(f.pet, locale)}</p>
               {age && <p className="text-xs text-foreground-muted" title={t("age")}>{age.y} {t("yearsShort")} {age.m} {t("monthsShort")} {age.d} {t("daysShort")}</p>}
             </div>
@@ -313,19 +339,20 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
               <PhoneLink key={phone} phone={phone} className="py-1 text-sm" />
             ))}
           </div>
-          <label className="mt-2 block">
+          {/* The chip: number and date in one box */}
+          <div className="mt-2">
             <span className={fieldLabel}>{t("chipNumber")}:</span>
-            <input className={field} inputMode="numeric" value={f.chip} onChange={(e) => set("chip", e.target.value.replace(/\D/g,""))} />
-          </label>
+            <div className="mt-1 divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+              <input aria-label={t("chipNumber")} className={chipInput} inputMode="numeric" placeholder="—" value={f.chip} onChange={(e) => set("chip", e.target.value.replace(/\D/g,""))} />
+              {chipRecord && chipRecord.date === f.chipd ? (
+                <button type="button" onClick={() => onHistory(chipRecord)} className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs font-semibold text-primary hover:underline cursor-pointer">
+                  <span>{t("chipping")}</span><time dateTime={chipRecord.date}>{chipRecord.date} →</time>
+                </button>
+              ) : <input type="date" aria-label={tf("chipDate")} title={tf("chipDate")} className={chipInput} value={f.chipd} onChange={(e) => set("chipd", e.target.value)} />}
+            </div>
+          </div>
 
-          {chipRecord ? procedureLink(chipRecord, t("chipping")) : (
-            <label className="mt-3 block">
-              <span className={fieldLabel}>{tf("chipDate")}:</span>
-              <input type="date" className={field} value={f.chipd} onChange={(e) => set("chipd", e.target.value)} />
-            </label>
-          )}
-
-          <div className="grid gap-2">
+          <div className="mt-2 grid gap-2">
             <div>
               {castRecord ? procedureLink(castRecord, castLabel) : (
                 <>
@@ -349,11 +376,13 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
             )}
           </div>
 
-          {pet.ownerPersonalId && <OtherPets personalId={pet.ownerPersonalId} currentPetId={pet.id} />}
+          <Death name={pet.name} died={pet.died} diedOn={pet.diedOn} birth={pet.birth} busy={busy || !valid}
+            onChange={(died, diedOn) => save({ died, diedOn })} />
         </fieldset>
 
         {/* Main details */}
-        <fieldset disabled={access.employee} className="min-w-0 border-t border-gray-200 p-4 @min-[620px]:border-t-0 @min-[620px]:border-l">
+        <div className="min-w-0 border-t border-gray-200 p-4 @min-[620px]:border-t-0 @min-[620px]:border-l">
+        <fieldset disabled={access.employee} className="min-w-0">
           <div className="grid grid-cols-2 gap-x-3 gap-y-[calc(0.5rem_+_var(--room,0px))] [&>*]:min-w-0">
             <label className="block">
               <span className={fieldLabel}>{tf("species")}: <span className="text-red-500">*</span></span>
@@ -417,24 +446,10 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
             />
             <span className="mt-1 block text-[11px] text-foreground-muted/70">{t("notesClinicOnly")}</span>
           </label>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-primary-dark">
-              <input
-                type="checkbox"
-                className="h-4 w-4 cursor-pointer rounded-md border-gray-300 accent-red-600"
-                checked={f.died}
-                onChange={(e) => { set("died", e.target.checked); if (!e.target.checked) set("diedOn", ""); }}
-              />
-              {t("died")}
-            </label>
-            {f.died && (
-              <label className="block min-w-[12rem] flex-1 sm:max-w-[16rem]">
-                <span className={fieldLabel}>{t("diedDate")}:</span>
-                <input type="date" max={new Date().toISOString().slice(0, 10)} className={`${field} border-red-200`} value={f.diedOn} onChange={(e) => set("diedOn", e.target.value)} />
-              </label>
-            )}
-          </div>
         </fieldset>
+          {/* Outside the fieldset: the front desk cannot edit the card, but sends patients in. */}
+          {!f.died && <div className="mt-3"><PetArrival petId={pet.id} petName={pet.name} ownerId={ownerProof || pet.ownerPersonalId || undefined} /></div>}
+        </div>
 
         {/* Recent visits + add visit */}
         <section className={`min-w-0 border-t border-gray-200 p-4 @min-[920px]:border-t-0 @min-[920px]:border-l ${visitsColumn}`}>
@@ -457,7 +472,7 @@ function PetCard({ pet, ownerProof, onHistory, onSaved }: {
             <button type="button" onClick={() => setF(initial)} className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-foreground-muted hover:bg-gray-50 cursor-pointer">
               {tf("cancel")}
             </button>
-            <button type="button" onClick={save} disabled={busy || !valid} className="rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-white hover:bg-primary/90 disabled:opacity-50 cursor-pointer">
+            <button type="button" onClick={() => void save()} disabled={busy || !valid} className="rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-white hover:bg-primary/90 disabled:opacity-50 cursor-pointer">
               {busy ? tf("saving") : tf("save")}
             </button>
           </div>
@@ -478,40 +493,42 @@ function Radio({ checked, onChange, label }: { checked: boolean; onChange: () =>
   );
 }
 
-/* The last visit days at this clinic, with what was done and whether it is paid. */
+/* The last visits at this clinic, with what was done and whether they are paid. */
 function RecentVisits({ petId, onHistory, neuteringLabel }: { neuteringLabel: string; petId: string; onHistory: () => void }) {
   const t = useTranslations("pages");
   const locale = useLocale();
   const { data, isLoading } = usePetProcedures(petId);
   const currency = useRegister().data?.enabled ? "₽" : "₾";
-  const days = useMemo(() => {
-    const byDate = new Map<string, { date: string; names: string[]; total: number; unpaid: boolean }>();
+  const visits = useMemo(() => {
+    // Procedures saved together are one visit; older ones are grouped by day.
+    const byVisit = new Map<string, { key: string; date: string; names: string[]; total: number; unpaid: boolean }>();
     for (const r of data?.data ?? []) {
-      const d = byDate.get(r.date) ?? { date: r.date, names: [], total: 0, unpaid: false };
+      const key = `${r.date}|${r.visitKey ?? ""}`;
+      const d = byVisit.get(key) ?? { key, date: r.date, names: [], total: 0, unpaid: false };
       d.names.push(r.tp === 110 ? neuteringLabel : localizeProcedureType(r.tpname, locale));
       d.total = round2(d.total + (parseFloat(r.price) || 0));
       d.unpaid ||= r.phone !== "1";
-      byDate.set(r.date, d);
+      byVisit.set(key, d);
     }
-    return [...byDate.values()].slice(0, 6);
+    return [...byVisit.values()].slice(0, 6);
   }, [data, locale, neuteringLabel]);
 
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h2 className={sectionTitle}>{t("recentVisits")}</h2>
-        {days.length > 0 && (
+        {visits.length > 0 && (
           <button type="button" onClick={onHistory} className="text-xs font-semibold text-primary hover:underline cursor-pointer">{t("allHistory")} →</button>
         )}
       </div>
       {isLoading ? (
         <div className="space-y-2"><Skeleton className="h-14" /><Skeleton className="h-14" /></div>
-      ) : days.length === 0 ? (
+      ) : visits.length === 0 ? (
         <p className="rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-foreground-muted">{t("noVisits")}</p>
       ) : (
         <ul className="space-y-2">
-          {days.map((d) => (
-            <li key={d.date}>
+          {visits.map((d) => (
+            <li key={d.key}>
               <button type="button" onClick={onHistory} className="flex w-full items-center gap-2 rounded-lg border border-gray-100 px-2 py-[calc(0.5rem_+_var(--room,0px))] text-left transition-colors hover:border-primary/25 hover:bg-primary/[0.03] cursor-pointer">
                 <span className="mt-0.5 shrink-0 rounded-lg bg-primary/[0.07] px-2 py-1 text-xs font-bold tabular-nums text-primary">{d.date}</span>
                 <span className="min-w-0 flex-1 text-sm text-primary-dark [overflow-wrap:anywhere]">{d.names.join(", ")}</span>
@@ -528,26 +545,61 @@ function RecentVisits({ petId, onHistory, neuteringLabel }: { neuteringLabel: st
   );
 }
 
-/* The owner's other pets, one click away. */
-function OtherPets({ personalId, currentPetId }: { personalId: string; currentPetId: string }) {
+/* The owner's digital passport for the pet: active, expired or never activated. */
+function Passport({ state, expiry }: { state: string; expiry: string }) {
   const t = useTranslations("pages");
-  const { data: owner } = useOwnerDetail(personalId || null);
-  const others = (owner?.pets ?? []).filter((p) => String(p.id) !== currentPetId);
-  if (!others.length) return null;
+  const active = state === "active";
+  const text = active ? t("passportActive") : state === "expired" ? t("passportExpired") : t("passportInactive");
   return (
-    <div className="mt-[calc(0.75rem_+_var(--room,0px))] border-t border-gray-100 pt-2">
-      <p className={`${sectionTitle} mb-1.5`}>{t("otherPets")}</p>
-      <ul className="flex flex-wrap gap-1">
-        {others.map((p) => (
-          <li key={p.id}>
-            <Link href={petHref(p.id, personalId)} className="flex items-center gap-1 rounded-lg bg-primary/5 px-2 py-1.5 text-sm hover:bg-primary/10">
-              <span>{speciesEmoji(p.species)}</span>
-              <span className="font-semibold text-primary-dark">{p.name}</span>
+    <span className="group relative inline-flex shrink-0">
+      <button type="button" aria-label={text} className={`flex h-7 w-7 items-center justify-center rounded-lg ring-1 ${active ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-600 ring-red-200"}`}>
+        <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="4" y="2" width="12" height="16" rx="2" /><circle cx="10" cy="8.5" r="3" /><path d="M7 14.5h6" />{!active && <path d="M2.5 17.5l15-15" />}
+        </svg>
+      </button>
+      <span role="tooltip" className="pointer-events-none absolute left-0 top-full z-40 mt-1.5 hidden w-max max-w-56 rounded-lg bg-primary-dark px-3 py-2 text-xs font-medium text-white shadow-lg group-hover:block group-focus-within:block">
+        {text}{expiry && <span className="block text-white/75">{t("passportUntil", { date: expiry })}</span>}
+      </span>
+    </span>
+  );
+}
 
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+/* Marks the pet as dead, after asking a second time; the date starts as today. */
+function Death({ name, died, diedOn, birth, busy, onChange }: {
+  name: string; died: boolean; diedOn: string; birth: string; busy: boolean;
+  onChange: (died: boolean, diedOn: string) => Promise<boolean>;
+}) {
+  const t = useTranslations("pages");
+  const tf = useTranslations("features");
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState("");
+  const today = todayGeorgia();
+  if (died) {
+    return (
+      <div className="mt-[calc(0.75rem_+_var(--room,0px))] flex flex-wrap items-center justify-between gap-2 rounded-xl bg-gray-100 px-3 py-2 text-sm font-semibold text-primary-dark">
+        <span>{t("died")}{diedOn && ` · ${diedOn}`}</span>
+        <ConfirmButton confirmLabel={t("confirm")} disabled={busy} onConfirm={() => void onChange(false, "")}>{t("undoDied")}</ConfirmButton>
+      </div>
+    );
+  }
+  return (
+    <>
+      <button type="button" onClick={() => { setDate(today); setOpen(true); }}
+        className="mt-[calc(0.75rem_+_var(--room,0px))] w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-left text-sm font-semibold text-foreground-muted transition-colors enabled:cursor-pointer enabled:hover:border-red-200 enabled:hover:bg-red-50 enabled:hover:text-red-700 disabled:opacity-50">
+        {t("markDied")}
+      </button>
+      <Modal open={open} title={t("markDied")} onClose={() => setOpen(false)}>
+        <div className="space-y-4">
+          <p className="text-sm text-primary-dark">{t("confirmDied", { name })}</p>
+          <Field label={t("diedDate")}>
+            <input type="date" className={inputClass} min={birth || undefined} max={today} value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOpen(false)}>{tf("cancel")}</Button>
+            <Button variant="danger" disabled={busy || !date || date > today} onClick={async () => { await onChange(true, date); setOpen(false); }}>{t("confirm")}</Button>
+          </div>
+        </div>
+      </Modal>
+    </>
   );
 }

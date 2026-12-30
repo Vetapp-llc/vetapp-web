@@ -312,7 +312,7 @@ function ProductForm({ product, products, currency, onClose, onReceive }: {
   const [f, setF] = useState({
     subtype: product?.subtype ?? "", procedureName: product?.procedureName ?? "", name: product?.name ?? "", manufacturer: product?.manufacturer ?? "",
     unit: product?.unit ?? "", hasPacks: !!product?.packUnit, packUnit: product?.packUnit ?? "", packSize: product?.packUnit ? String(product.packSize) : "",
-    minQuantity: product ? String(product.minQuantity) : "", warnDays: String(product?.warnDays ?? 30), unitPrice: product?.unitPrice ?? "", barcode: product?.barcode ?? "",
+    minQuantity: product ? String(product.minQuantity) : "", warnDays: String(product?.warnDays ?? 30), perKg: product?.perKg ? String(product.perKg) : "", unitPrice: product?.unitPrice ?? "", barcode: product?.barcode ?? "",
   });
   const [receipt, setReceipt] = useState(newReceipt(true));
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
@@ -322,16 +322,17 @@ function ProductForm({ product, products, currency, onClose, onReceive }: {
   const packs = f.hasPacks && !!f.packUnit.trim() && !!size && size !== 1;
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const existing = !product && !!f.name.trim() && products.find((p) => p.category === category && p.subtype === f.subtype && same(p.name, f.name) && same(p.manufacturer, f.manufacturer) && (!f.unit || p.unit === f.unit));
+  const perKg = !f.perKg.trim() || (/^\d{1,5}([.,]\d{1,3})?$/.test(f.perKg.trim()) && Number(f.perKg.replace(",", ".")) > 0);
   const minimum = /^\d{1,6}([.,]\d{1,3})?$/.test(f.minQuantity.trim());
   const ready = !!category && (!kinds.length || kinds.includes(f.subtype)) && (category !== "other" || !!f.procedureName.trim()) && !!f.name.trim() && !!f.manufacturer.trim() && !!f.unit.trim()
-    && (!f.hasPacks || packs) && MONEY.test(money(f.unitPrice)) && minimum && /^\d{1,4}$/.test(f.warnDays) && Number(f.warnDays) <= 3650
+    && (!f.hasPacks || packs) && MONEY.test(money(f.unitPrice)) && minimum && perKg && /^\d{1,4}$/.test(f.warnDays) && Number(f.warnDays) <= 3650
     && /^[0-9A-Za-z._/+-]*$/.test(f.barcode.trim()) && (!!product || receiptReady(receipt, packs && receipt.byPacks, category));
 
   const save = () => {
     const fields = {
       category, subtype: f.subtype, procedureName: f.procedureName.trim(), name: f.name.trim(), manufacturer: f.manufacturer.trim(), barcode: f.barcode.trim(),
       unit: f.unit.trim(), packUnit: packs ? f.packUnit.trim() : "", packSize: packs ? size : 1,
-      minQuantity: Number(f.minQuantity.trim().replace(",", ".")), warnDays: Number(f.warnDays), unitPrice: money(f.unitPrice),
+      minQuantity: Number(f.minQuantity.trim().replace(",", ".")), warnDays: Number(f.warnDays), perKg: Number(f.perKg.trim().replace(",", ".")), unitPrice: money(f.unitPrice),
     };
     void run(product ? "PUT" : "POST", product ? `/shop/products/${product.id}` : "/shop/products",
       product ? fields : { ...fields, receipt: receiptBody(receipt, packs && receipt.byPacks) });
@@ -394,6 +395,9 @@ function ProductForm({ product, products, currency, onClose, onReceive }: {
                   <input className={inputClass} inputMode="decimal" placeholder={t("packHint")} value={f.packSize} onChange={(e) => set({ packSize: e.target.value })} />
                 </Field>
               </>}
+              <Field label={t("perKg", { unit: unitName })}>
+                <input className={`${inputClass} ${perKg ? "" : "border-red-400"}`} inputMode="decimal" placeholder={t("perKgHint")} title={t("perKgHint")} value={f.perKg} onChange={(e) => set({ perKg: e.target.value })} />
+              </Field>
             </Section>
             {!product && <ReceiptFields value={receipt} set={setReceipt} unit={f.unit} packUnit={packs ? f.packUnit : ""} packSize={size ?? 1} category={category} currency={currency} />}
             <Section title={t("sectionPrices")}>

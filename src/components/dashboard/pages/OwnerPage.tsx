@@ -1,5 +1,4 @@
 "use client";
-import {usePermissions} from "@/lib/hooks/useClinicFeatures";
 
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -8,12 +7,14 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { ApiError, apiRequest } from "@/lib/api/request";
 import type { OwnerWithPets } from "@/lib/types/api";
 import { useOwnerDetail } from "@/lib/hooks/useClinicData";
-import { usePetProcedures, useUnpaidProcedures } from "@/lib/hooks/useClinicFeatures";
-import { localizeSex, localizeSpeciesValue, speciesEmoji } from "@/lib/utils/localize";
+import { useInvalidatePet, useOwnerUnpaid, usePermissions, usePetProcedures, useUnpaidProcedures, type ProcedureRow } from "@/lib/hooks/useClinicFeatures";
+import { localizeProcedureType, localizeSex, localizeSpeciesValue, speciesEmoji } from "@/lib/utils/localize";
 import { ageParts, petHref, visitHref } from "@/lib/utils/routes";
 import { Notice } from "@/components/ui/kit";
 import { PageHeader, PhoneLink, Skeleton, pageCard, sectionTitle } from "./PageChrome";
 import { useRegister } from "../FiscalCheckout";
+import { useBranch } from "@/lib/hooks/useBranch";
+import { PayUnpaidModal } from "../pet/PetRecords";
 
 type OwnerPet = { id: string; name: string; species: string; breed: string; sex: string; chip: string; birth?: string | null; color: string };
 
@@ -117,6 +118,10 @@ function OwnerForm({ owner, personalId, pets, onClose }: {
     setSaved(false);
     setF((prev) => ({ ...prev, [k]: v }));
   };
+  const setPhones = ([phone = "", ...additionalPhones]: string[]) => {
+    setSaved(false);
+    setF((prev) => ({ ...prev, phone, additionalPhones }));
+  };
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
   const {employee}=usePermissions();
   const locked = !!owner.hasAccount;
@@ -192,21 +197,15 @@ function OwnerForm({ owner, personalId, pets, onClose }: {
 
       {err && <div className="lg:col-span-12"><Notice>{err}</Notice></div>}
 
-      <fieldset disabled={employee} className={`${pageCard} p-5 lg:col-span-7`}>
-        {locked && (
-          <p className="mb-4 flex items-start gap-2 rounded-xl bg-primary/[0.05] px-3.5 py-2.5 text-xs text-primary-dark ring-1 ring-primary/10">
-            <span aria-hidden="true">📱</span>
-            <span>{t("ownerUsesApp")}</span>
-          </p>
-        )}
+      <fieldset disabled={employee} className={`${pageCard} flex min-w-0 flex-col p-5 lg:col-span-7`}>
         <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
           <label className="block">
             <span className={fieldLabel}>{t("firstName")}: <span className="text-red-500">*</span></span>
-            <input className={field} disabled={locked} value={f.first} onChange={(e) => set("first", e.target.value)} />
+            <input className={field} disabled={locked} title={locked ? t("ownerHasAccount") : undefined} value={f.first} onChange={(e) => set("first", e.target.value)} />
           </label>
           <label className="block">
             <span className={fieldLabel}>{t("lastName")}:</span>
-            <input className={field} disabled={locked} value={f.last} onChange={(e) => set("last", e.target.value)} />
+            <input className={field} disabled={locked} title={locked ? t("ownerHasAccount") : undefined} value={f.last} onChange={(e) => set("last", e.target.value)} />
           </label>
 
           <div className="sm:col-span-2">
@@ -222,77 +221,157 @@ function OwnerForm({ owner, personalId, pets, onClose }: {
             </div>
           </div>
 
-          <label className="block">
-            <span className={fieldLabel}>{t("primaryPhone")}:{initial.phone && <span className="text-red-500"> *</span>}</span>
-            {locked ? (
-              <span className={readOnly}>{owner.phone ? <PhoneLink phone={owner.phone} className="text-sm" /> : "—"}</span>
-            ) : (
-              <input type="tel" className={field} value={f.phone} onChange={(e) => set("phone", e.target.value)} />
-            )}
-          </label>
+          {/* The first number is the primary one; the rest are this clinic's own. */}
+          <FilledField
+            label={t("phone")} required={!!initial.phone} type="tel"
+            values={[f.phone, ...f.additionalPhones]}
+            fixed={locked ? 1 : 0}
+            keepFirst={!!initial.phone || f.additionalPhones.length > 0}
+            hint={(i) => i === 0 ? t("primaryPhone") : `${t("extraPhone")} ${i}`}
+            addLabel={t("addPhone")} removeLabel={t("removePhone")}
+            render={(v) => <PhoneLink phone={v} className="text-sm" />}
+            action={locked ? undefined : (i) => i > 0 && { label: t("makePrimary"), run: () => setPhones([f.additionalPhones[i - 1], f.phone, ...f.additionalPhones.filter((_, j) => j !== i - 1)].filter((v, j) => j === 0 || v.trim())) }}
+            onChange={setPhones}
+          />
+          <FilledField
+            label={t("address")} single maxLength={300}
+            values={[f.address]}
+            addLabel={t("addAddress")} removeLabel={t("removeAddress")}
+            render={(v) => <span className="font-semibold text-primary [overflow-wrap:anywhere]">{v}</span>}
+            onChange={([v]) => set("address", v ?? "")}
+          />
           <label className="block">
             <span className={fieldLabel}>{t("email")}:</span>
             <input type="email" className={field} disabled={locked} value={f.email} onChange={(e) => set("email", e.target.value)} />
           </label>
-          <div className="space-y-2 sm:col-span-2">
-            {f.additionalPhones.map((number, i) => (
-              <div key={i} className="flex flex-wrap items-end gap-2">
-                <label className="min-w-40 flex-1">
-                  <span className={fieldLabel}>{t("extraPhone")} {i + 1}</span>
-                  <input type="tel" className={field} value={number} onChange={(e) =>
-                    set("additionalPhones", f.additionalPhones.map((n, j) => i === j ? e.target.value : n))} />
-                </label>
-                {!locked && (
-                  <button type="button" className="py-3 text-xs font-semibold text-primary disabled:opacity-40"
-                    disabled={!number.trim()} onClick={() => {
-                      set("phone", number);
-                      set("additionalPhones", f.additionalPhones.map((n, j) => i === j ? f.phone : n).filter(Boolean));
-                    }}>{t("makePrimary")}</button>
-                )}
-                <button type="button" aria-label={t("removePhone")} title={t("removePhone")}
-                  className="h-10 w-10 rounded-xl text-xl text-red-600 hover:bg-red-50"
-                  onClick={() => set("additionalPhones", f.additionalPhones.filter((_, j) => j !== i))}>×</button>
-              </div>
-            ))}
-            <button type="button" className="text-sm font-semibold text-primary hover:underline"
-              onClick={() => set("additionalPhones", [...f.additionalPhones, ""])}>+ {t("addPhone")}</button>
-            <p className="text-xs text-foreground-muted">{t("phoneHint")}</p>
+          <div className="grid grid-cols-[1fr_7rem] gap-4">
+            <div>
+              <span className={fieldLabel}>{t("personalId")}:</span>
+              <p className={`${readOnly} tabular-nums`}>{owner.personalId}</p>
+            </div>
+            <label className="block">
+              <span className={fieldLabel}>{t("discount")}:</span>
+              <span className="relative block">
+                <input
+                  inputMode="numeric"
+                  className={`${field} pr-9`}
+                  placeholder="0"
+                  value={f.discount}
+                  onChange={(e) => set("discount", String(Math.min(100, parseInt(e.target.value.replace(/\D/g, ""), 10) || 0) || ""))}
+                />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 mt-0.5 -translate-y-1/2 text-sm text-foreground-muted">%</span>
+              </span>
+            </label>
           </div>
-          <div>
-            <span className={fieldLabel}>{t("personalId")}:</span>
-            <p className={`${readOnly} tabular-nums`}>{owner.personalId}</p>
-          </div>
-          <label className="block">
-            <span className={fieldLabel}>{t("discount")}:</span>
-            <span className="relative block">
-              <input
-                inputMode="numeric"
-                className={`${field} pr-9`}
-                placeholder="0"
-                value={f.discount}
-                onChange={(e) => set("discount", String(Math.min(100, parseInt(e.target.value.replace(/\D/g, ""), 10) || 0) || ""))}
-              />
-              <span className="pointer-events-none absolute right-3.5 top-1/2 mt-0.5 -translate-y-1/2 text-sm text-foreground-muted">%</span>
-            </span>
-          </label>
-          <label className="block sm:col-span-2">
-            <span className={fieldLabel}>{t("address")}:</span>
-            <input className={field} maxLength={300} value={f.address} onChange={(e) => set("address", e.target.value)} />
-          </label>
-          <label className="block sm:col-span-2">
-            <span className={fieldLabel}>{t("notes")}:</span>
-            <textarea rows={3} maxLength={2000} className={`${field} resize-y`} placeholder={t("ownerNotesPlaceholder")} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
-          </label>
         </div>
-        <p className="mt-4 text-[11px] text-foreground-muted/70">{t("clinicOnlyHint")}</p>
+        <label className="mt-4 flex flex-1 flex-col">
+          <span className={fieldLabel}>{t("notes")}:</span>
+          <textarea rows={8} maxLength={2000} className={`${field} min-h-48 flex-1 resize-y`} placeholder={t("ownerNotesPlaceholder")} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
+        </label>
+        <p className="mt-3 text-[11px] text-foreground-muted/70">{t("clinicOnlyHint")}</p>
       </fieldset>
     </>
   );
 }
 
-/* The clinic's visits and balance with this owner, summed by the server. */
+/*
+ * One box of filled-in values — phone numbers, the address. Each shows in
+ * blue once it is there; + adds one, the pencil changes it. What is being
+ * typed is already in the form, so saving never misses it.
+ */
+function FilledField({ label, required, values, fixed = 0, keepFirst, single, type = "text", maxLength, hint, addLabel, removeLabel, render, action, onChange }: {
+  label: string;
+  required?: boolean;
+  values: string[];
+  /** How many values from the start cannot be changed here. */
+  fixed?: number;
+  /** The first value can be replaced but not removed. */
+  keepFirst?: boolean;
+  single?: boolean;
+  type?: string;
+  maxLength?: number;
+  hint?: (i: number) => string;
+  addLabel: string;
+  removeLabel: string;
+  render: (value: string) => React.ReactNode;
+  action?: (i: number) => { label: string; run: () => void } | false;
+  onChange: (values: string[]) => void;
+}) {
+  const t = useTranslations("pages");
+  const [editing, setEditing] = useState<{ i: number; was: string }>();
+  // An empty first number is not a row of its own: + fills it.
+  const rows = values.map((v, i) => ({ v, i })).filter((r) => r.v || r.i === editing?.i);
+  const done = () => {
+    if (!editing) return;
+    const v = values[editing.i]?.trim() ?? "";
+    if (!v) onChange(editing.was ? values.map((x, i) => (i === editing.i ? editing.was : x)) : values.filter((_, i) => i !== editing.i || (i === 0 && !single)));
+    else if (v !== values[editing.i]) onChange(values.map((x, i) => (i === editing.i ? v : x)));
+    setEditing(undefined);
+  };
+  const add = () => {
+    const free = values.findIndex((v) => !v.trim());
+    const i = free >= 0 ? free : values.length;
+    if (i === values.length) onChange([...values, ""]);
+    setEditing({ i, was: "" });
+  };
+  const icon = "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors enabled:cursor-pointer disabled:hidden";
+  return (
+    <div>
+      <span className={fieldLabel}>{label}:{required && <span className="text-red-500"> *</span>}</span>
+      <div className="mt-1.5 flex min-h-[42px] items-start gap-1 rounded-xl border border-gray-200 bg-white p-1">
+        <ul className="min-w-0 flex-1 space-y-1">
+          {!rows.length && <li className="px-2.5 py-1.5 text-sm text-foreground-muted/50">—</li>}
+          {rows.map(({ v, i }) => editing?.i === i ? (
+            <li key={i}>
+              <input autoFocus type={type} maxLength={maxLength} aria-label={hint?.(i) ?? label} value={v}
+                onChange={(e) => onChange(values.map((x, j) => (j === i ? e.target.value : x)))}
+                onBlur={done}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); done(); } }}
+                className="h-8 w-full rounded-lg border border-primary bg-white px-2.5 text-base text-primary-dark outline-none md:text-sm" />
+            </li>
+          ) : (
+            <li key={i} title={hint?.(i)} className="flex min-h-8 flex-wrap items-center rounded-lg bg-primary/[0.07] pl-2.5">
+              <span className="min-w-0 flex-1 basis-28 py-1 text-sm">{render(v)}</span>
+              <span className="ml-auto flex">
+              {i >= fixed && (() => {
+                const extra = action?.(i);
+                return extra && (
+                  <button type="button" aria-label={`${extra.label}: ${v}`} title={extra.label} onClick={extra.run} className={`${icon} text-primary/60 hover:text-primary`}>
+                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><path d="m10 2.8 2.2 4.6 5 .7-3.6 3.5.8 5-4.4-2.4-4.4 2.4.8-5L2.800 8.100l5-.7z" /></svg>
+                  </button>
+                );
+              })()}
+              {i >= fixed && (
+                <button type="button" aria-label={`${t("edit")}: ${v}`} title={t("edit")} onClick={() => setEditing({ i, was: v })} className={`${icon} text-primary/60 hover:text-primary`}>
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16l-4 1 1-4z" /></svg>
+                </button>
+              )}
+              {i >= fixed && !(keepFirst && i === 0) && (
+                <button type="button" aria-label={`${removeLabel}: ${v}`} title={removeLabel} onClick={() => onChange(values.filter((_, j) => j !== i))} className={`${icon} text-lg text-foreground-muted/60 hover:text-red-600`}>×</button>
+              )}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {!(single && rows.length) && (
+          <button type="button" aria-label={addLabel} title={addLabel} onMouseDown={(e) => e.preventDefault()} onClick={add} disabled={!!editing} className={`${icon} bg-primary text-xl leading-none text-white hover:bg-primary/90 disabled:!flex disabled:opacity-40`}>+</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* The clinic's visits and balance with this owner, and paying what is due. */
 function OwnerSummary({ owner }: { owner: OwnerWithPets }) {
   const t = useTranslations("pages");
+  const tf = useTranslations("features");
+  const locale = useLocale();
+  const qc = useQueryClient();
+  const refreshPet = useInvalidatePet();
+  const canCollect = usePermissions().payments;
+  const { data: unpaid } = useOwnerUnpaid(owner.personalId);
+  const branch = useBranch();
+  const [paying, setPaying] = useState<string>();
   const s = owner.summary;
   const cur = s?.currency === "RUB" ? "₽" : "₾";
   const debt = parseFloat(s?.debt ?? "0") || 0;
@@ -302,6 +381,19 @@ function OwnerSummary({ owner }: { owner: OwnerWithPets }) {
     [t("proceduresCount"), String(s?.procedures ?? 0)],
     [t("totalPaid"), `${s?.paid ?? "0"} ${cur}`],
   ];
+  // A payment is taken for one pet at a time.
+  const byPet = new Map<string, ProcedureRow[]>();
+  for (const r of unpaid?.data ?? []) byPet.set(r.uuid, [...byPet.get(r.uuid) ?? [], r]);
+  const due = [...byPet].filter(([, items]) => items.some((r) => parseFloat(r.price) > 0));
+  // The balance is the whole clinic's; a branch collects only its own.
+  const listed = (unpaid?.data ?? []).reduce((sum, r) => sum + (parseFloat(r.price) || 0), 0);
+  const elsewhere = branch && unpaid && unpaid.total === unpaid.data.length ? round2(debt - listed) : 0;
+  const payingItems = paying ? byPet.get(paying) : undefined;
+  const close = () => {
+    if (paying) refreshPet(paying);
+    qc.invalidateQueries({ queryKey: ["clinic-owner", owner.personalId] });
+    setPaying(undefined);
+  };
 
   return (
     <section className={`${pageCard} flex flex-col p-5 lg:col-span-5`}>
@@ -320,12 +412,37 @@ function OwnerSummary({ owner }: { owner: OwnerWithPets }) {
           <span className="font-bold text-primary">{owner.discount}%</span>
         </div>
       )}
-      <div className={`mt-auto flex items-center justify-between rounded-xl px-4 py-3 ${debt > 0 ? "bg-red-50 ring-1 ring-red-100" : "bg-emerald-50 ring-1 ring-emerald-100"}`}>
-        <span className={`text-sm font-semibold ${debt > 0 ? "text-red-700" : "text-emerald-700"}`}>{t("balance")}</span>
-        <span className={`text-lg font-bold tabular-nums ${debt > 0 ? "text-red-700" : "text-emerald-700"}`}>
-          {debt > 0 ? `−${s?.debt} ${cur}` : `0 ${cur}`}
-        </span>
+      <div className={`mt-auto rounded-xl ${debt > 0 ? "bg-red-50 ring-1 ring-red-100" : "bg-emerald-50 ring-1 ring-emerald-100"}`}>
+        <div className="flex items-center justify-between px-4 py-3">
+          <span className={`text-sm font-semibold ${debt > 0 ? "text-red-700" : "text-emerald-700"}`}>{debt > 0 ? t("toPay") : t("nothingToPay")}</span>
+          <span className={`text-lg font-bold tabular-nums ${debt > 0 ? "text-red-700" : "text-emerald-700"}`}>
+            {debt > 0 ? `${s?.debt} ${cur}` : `0 ${cur}`}
+          </span>
+        </div>
+        {elsewhere > 0 && (
+          <p className="flex justify-between border-t border-red-100 px-4 py-2.5 text-sm text-red-700"><span>{t("dueElsewhere")}</span><b className="tabular-nums">{elsewhere} {cur}</b></p>
+        )}
+        {due.length > 0 && (
+          <ul className="divide-y divide-red-100 border-t border-red-100">
+            {due.map(([pet, items]) => (
+              <li key={pet} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-sm">
+                <span className="min-w-0 flex-1">
+                  <Link href={petHref(pet, owner.personalId)} className="font-bold text-primary-dark hover:text-primary hover:underline">{items[0].pname || `#${pet}`}</Link>
+                  <span className="block text-xs text-foreground-muted [overflow-wrap:anywhere]">{items.map((r) => localizeProcedureType(r.tpname, locale)).join(", ")}</span>
+                </span>
+                <b className="tabular-nums text-red-700">{round2(items.reduce((sum, r) => sum + (parseFloat(r.price) || 0), 0))} {cur}</b>
+                {canCollect && (
+                  <button type="button" onClick={() => setPaying(pet)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-700 cursor-pointer">
+                    {t("confirmPayment")}
+                  </button>
+                )}
+              </li>
+            ))}
+            {!!unpaid && unpaid.total > unpaid.data.length && <li className="px-4 py-2 text-xs text-foreground-muted">{tf("unpaidItems")}: {unpaid.data.length} / {unpaid.total}</li>}
+          </ul>
+        )}
       </div>
+      {paying && payingItems && <PayUnpaidModal petId={paying} items={payingItems} locale={locale} onClose={close} onPaid={close} />}
     </section>
   );
 }

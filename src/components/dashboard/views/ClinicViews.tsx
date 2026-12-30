@@ -15,6 +15,7 @@ import { FiscalLedger, useRegister } from "../FiscalCheckout";
 import { Pagination } from "../Pagination";
 import { Button, Card, ConfirmButton, Empty, Field, Modal, Notice, PageTitle, RowActions, inputClass } from "@/components/ui/kit";
 import { Reschedule, BookAppointmentModal } from "../pet/PetExtras";
+import { ArrivedButton } from "../Reception";
 import { getClinicInfo, getStoredSession, signOut } from "@/lib/utils/session";
 import { clinicPhotoUrl, memberPhotoUrl, squareJpeg, usePhotos } from "@/lib/hooks/usePhotos";
 import { Avatar } from "@/components/ui/avatar";
@@ -441,7 +442,7 @@ export function AppointmentsView() {
                     {[a.pname, a.ownern, vetName(a.vetname), a.price ? `${a.price} ${currency}` : "", a.koment].filter(Boolean).join(" · ")}
                   </p>
                 </div>
-                {access.bookings&&<RowActions><Reschedule booking={a}/><ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/appointments/${a.id}`); refresh(); qc.invalidateQueries({ queryKey: ["slots"] }); })}>{t("cancelAppointment")}</ConfirmButton></RowActions>}
+                {access.bookings&&<RowActions><ArrivedButton booking={a}/><Reschedule booking={a}/><ConfirmButton confirmLabel={t("confirmDelete")} onConfirm={() => run(async () => { await apiRequest("DELETE", `/appointments/${a.id}`); refresh(); qc.invalidateQueries({ queryKey: ["slots"] }); })}>{t("cancelAppointment")}</ConfirmButton></RowActions>}
               </li>
             ))}
           </ul>

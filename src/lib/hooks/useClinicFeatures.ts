@@ -35,6 +35,8 @@ export interface ProcedureRow {
   ownern: string; // owner name
   /** App-only details (vaccination, dehelminization, ectoparasites). */
   expiry?: string; quantity?: string; unit?: string;
+  /** The visit's own notes; the owner sees the research only when it is open. */
+  research?: string; researchOpen?: boolean; temperature?: string; weight?: string;
   /** Warehouse products the record took, as they were then. */
   used?: { productId: number; source: string; name: string; manufacturer: string; quantity: number; unit: string; expiry: string; serial: string }[];
 }
@@ -107,6 +109,16 @@ export function useUnpaidProcedures(petId: string | null) {
   });
 }
 
+/** What an owner still owes this clinic, over all their pets. */
+export function useOwnerUnpaid(personalId: string) {
+  return useQuery<PaginatedResponse<ProcedureRow>>({
+    queryKey: ["owner-unpaid", personalId],
+    queryFn: () => GET(`/procedures${qs({ owner: personalId, unpaid: 1, pageSize: 200 })}`),
+    enabled: !!personalId,
+    staleTime: 0,
+  });
+}
+
 /** Invalidate everything that shows a pet's records or the clinic's takings. */
 export function useInvalidatePet() {
   const qc = useQueryClient();
@@ -115,6 +127,7 @@ export function useInvalidatePet() {
     qc.invalidateQueries({ queryKey: ["clinic-pet", petId] });
     qc.invalidateQueries({ queryKey: ["pet-files",petId] });
     qc.invalidateQueries({queryKey:["shop-products"]});
+    for (const key of ["owner-unpaid", "clinic-owner", "day-procedures", "visit-queue"]) qc.invalidateQueries({ queryKey: [key] });
     qc.invalidateQueries({ queryKey: ["clinic-daily-stats"] });
   };
 }
@@ -199,6 +212,21 @@ export function useStockReport(from: string, to: string, reason = "") {
 
 export function useProductHistory(id: number) {
   return useQuery<StockHistoryRow[]>({ queryKey: ["shop-products", "history", id], queryFn: () => GET(`/shop/products/${id}/history`), staleTime: 0 });
+}
+
+/** A patient at the clinic: waiting, with a vet, or done. */
+export type QueueItem = import("@/lib/types/api").QueueItem;
+
+/** The day's patients at the clinic, kept fresh while shown. */
+export function useVisitQueue(date: string, enabled = true) {
+  const branch=useBranch();
+  return useQuery<QueueItem[]>({
+    queryKey: ["visit-queue", date, branch],
+    queryFn: () => GET(`/visits/queue${qs({ date })}`),
+    enabled,
+    staleTime: 0,
+    refetchInterval: 15000,
+  });
 }
 
 export function useAppointments(from: string, to: string, petId?: string) {

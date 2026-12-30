@@ -118,7 +118,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: {
       <div ref={viewport} className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div role="tablist" aria-label={label ?? t("patientCard")} className="relative flex w-max gap-1">
           {tabs.map(([id, label], index) => (
-            <button key={id} role="tab" type="button" aria-selected={value === id} tabIndex={value === id ? 0 : -1}
+            <button key={id} role="tab" type="button" aria-selected={value === id} tabIndex={value === id || (index === 0 && !tabs.some(([x]) => x === value)) ? 0 : -1}
               onClick={() => onChange(id)}
               onKeyDown={event => {
                 const n = tabs.length;

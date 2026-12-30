@@ -15,7 +15,7 @@ type QuickData = { available: true; clinicName: string; staff: QuickVet[] } | { 
  * you. Renders `fallback` when this browser is not a clinic computer.
  */
 export function PinQuickLogin({
-  currentUserId, fallback = null, title, after = null, photoFor, initialVetId,
+  currentUserId, fallback = null, title, after = null, photoFor, initialVetId, popup = false,
 }: {
   currentUserId?: string;
   /** Opens straight on this vet's PIN entry (the vets page's "switch" button). */
@@ -26,6 +26,8 @@ export function PinQuickLogin({
   title?: ReactNode;
   /** Shown below the list, only when PIN sign-in is available. */
   after?: ReactNode;
+  /** Keep the list behind the clinic's name; it opens on hover, click or focus. */
+  popup?: boolean;
 }) {
   const t = useTranslations("pin");
   const access = useTranslations("access");
@@ -115,33 +117,37 @@ export function PinQuickLogin({
   if (!data) return null;
   if (!data.available) return <>{fallback}</>;
 
+  const list = (
+    <ul className="max-h-64 space-y-1 overflow-y-auto">
+      {data.staff.map((vet) => {
+        const isMe = currentUserId !== undefined && String(vet.id) === String(currentUserId);
+        const usable = vet.has_pin && !vet.locked && !isMe;
+        return (
+          <li key={vet.id}>
+            <button
+              type="button"
+              disabled={!usable}
+              onClick={() => choose(vet)}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-primary-dark transition-colors enabled:hover:bg-primary/5 enabled:cursor-pointer disabled:opacity-60"
+            >
+              <Avatar name={vet.first_name || "?"} src={photoFor?.(vet.id)} tone="soft" className="h-7 w-7 text-xs" />
+              <span className="min-w-0 flex-1 truncate">{vet.first_name}</span>
+              <span className="shrink-0 text-[11px] text-foreground-muted/50">
+                {isMe ? t("you") : vet.locked ? t("lockedShort") : !vet.has_pin ? t("noPin") : ""}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   return (
     <div>
       {title && <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground-muted/60">{title}</p>}
 
       {!selected ? (
-        <ul className="max-h-64 space-y-1 overflow-y-auto">
-          {data.staff.map((vet) => {
-            const isMe = currentUserId !== undefined && String(vet.id) === String(currentUserId);
-            const usable = vet.has_pin && !vet.locked && !isMe;
-            return (
-              <li key={vet.id}>
-                <button
-                  type="button"
-                  disabled={!usable}
-                  onClick={() => choose(vet)}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-primary-dark transition-colors enabled:hover:bg-primary/5 enabled:cursor-pointer disabled:opacity-60"
-                >
-                  <Avatar name={vet.first_name || "?"} src={photoFor?.(vet.id)} tone="soft" className="h-7 w-7 text-xs" />
-                  <span className="min-w-0 flex-1 truncate">{vet.first_name}</span>
-                  <span className="shrink-0 text-[11px] text-foreground-muted/50">
-                    {isMe ? t("you") : vet.locked ? t("lockedShort") : !vet.has_pin ? t("noPin") : ""}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        popup ? <VetPopup label={data.clinicName || t("chooseVet")} hint={t("chooseVet")}>{list}</VetPopup> : list
       ) : (
         <div>
           <div className="mb-3 flex items-center justify-between gap-2">
@@ -173,6 +179,70 @@ export function PinQuickLogin({
         </div>
       )}
       {after}
+    </div>
+  );
+}
+
+/** The clinic's name; its vets open under it on hover, click or focus. */
+function VetPopup({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const show = (next: boolean, delay = 0) => {
+    clearTimeout(closing.current);
+    if (delay) closing.current = setTimeout(() => setOpen(next), delay);
+    else setOpen(next);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  useEffect(() => () => clearTimeout(closing.current), []);
+  return (
+    <div
+      ref={root}
+      className="relative"
+      // A mouse opens it by pointing; a finger taps, which is the click below.
+      onPointerEnter={(e) => e.pointerType === "mouse" && show(true)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && !panel.current?.contains(document.activeElement) && show(false, 250)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) show(false); }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="true"
+        onClick={(e) => show(e.detail > 0 && matchMedia("(hover: hover)").matches ? true : !open)}
+        className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors cursor-pointer ${open ? "border-primary bg-primary/5" : "border-primary/25 bg-primary/[0.03] hover:bg-primary/5"}`}
+      >
+        <Avatar name={label} className="h-9 w-9 text-xs" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-bold text-primary-dark">{label}</span>
+          <span className="block text-xs text-foreground-muted">{hint}</span>
+        </span>
+        <svg className={`h-4 w-4 shrink-0 text-primary transition-transform ${open ? "rotate-180" : ""}`} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="m3 5.5 5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        // The gap is padding, so moving the mouse to the list does not leave the box.
+        <div ref={panel} onFocus={() => clearTimeout(closing.current)} className="absolute inset-x-0 top-full z-30 pt-1.5">
+          <div className="animate-fade-in rounded-xl border border-gray-200 bg-white p-2 shadow-[0_16px_40px_rgba(1,34,65,0.16)]">{children}</div>
+        </div>
+      )}
     </div>
   );
 }

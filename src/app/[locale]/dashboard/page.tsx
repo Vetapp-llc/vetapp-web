@@ -312,7 +312,7 @@ function SearchTab({ onViewOwner, onViewPet, onAdd }: { onViewOwner: (personalId
 
       {/* Loading */}
       {searched && isLoading && (
-        <div className="space-y-2">
+        <div className="mx-auto max-w-4xl space-y-2">
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="animate-pulse rounded-xl bg-white p-4">
               <div className="flex items-center gap-3">
@@ -329,7 +329,7 @@ function SearchTab({ onViewOwner, onViewPet, onAdd }: { onViewOwner: (personalId
 
       {/* Results */}
       {searched && data && data.data.length > 0 && (
-        <div className={`animate-results-in transition-opacity ${isFetching ? "opacity-60" : ""}`}>
+        <div className={`mx-auto max-w-4xl animate-results-in transition-opacity ${isFetching ? "opacity-60" : ""}`}>
           <p className="mb-3 text-xs text-foreground-muted/50">
             {tc("totalResults", { count: data.total })}
           </p>
@@ -842,7 +842,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className={`mx-auto px-4 py-6 sm:px-6 ${view === "stock" ? "max-w-6xl" : "max-w-4xl"}`}>
+    <div className={`mx-auto px-4 py-6 sm:px-6 ${view === "home" ? "max-w-[1680px]" : view === "stock" ? "max-w-6xl" : "max-w-4xl"}`}>
       {/* Back Button */}
       {view !== "home" && <BackButton onClick={goHome} />}
 

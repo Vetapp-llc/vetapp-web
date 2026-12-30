@@ -50,7 +50,7 @@ export function useLabPresets(): Template[] {
     kind,
     shared: true,
     data: {
-      notes: ["", "", ""],
+      notes: ["", "", "", ""],
       prices: [],
       columns: [
         t("indicator"),
@@ -104,7 +104,7 @@ export function TemplatesView() {
       species: "all",
       shared: false,
       data: {
-        notes: ["", "", ""],
+        notes: ["", "", "", ""],
         columns,
         rows: [columns.map(() => "")],
         prices: [],
@@ -256,16 +256,16 @@ export function TemplatesView() {
               </label>
             </div>
             {kind === "diagnosis" ? (
-              ["anamnesis", "diagnosis", "vetNotes"].map((key, i) => (
+              ["anamnesis", "diagnosis", "research", "recommendations"].map((key, i) => (
                 <label className="block" key={key}>
                   {v(key)}
                   <textarea
                     rows={3}
                     className={inputClass}
-                    value={d.notes[i]}
+                    value={d.notes[i] ?? ""}
                     onChange={(e) =>
                       patch({
-                        notes: d.notes.map((n, j) =>
+                        notes: fourNotes(d.notes).map((n, j) =>
                           j === i ? e.target.value : n,
                         ),
                       })
@@ -449,17 +449,26 @@ export function TemplatesView() {
   );
 }
 
+/**
+ * What a diagnosis template's notes fill in. The third was the clinic's
+ * private note before the prescription existed, so it fills the research
+ * note, which has a lock; the owner's prescription is a fourth.
+ */
+export const NOTE_COLUMNS = ["anam", "diagn", "research", "dani"] as const;
+type NoteColumn = (typeof NOTE_COLUMNS)[number];
+const fourNotes = (notes: string[]) => NOTE_COLUMNS.map((_, i) => notes[i] ?? "");
+
 export function NoteHeading({species, column, label, append}: {
   species: string;
-  column: "anam" | "diagn" | "koment";
+  column: NoteColumn;
   label: string;
   append: (text: string) => void;
 }) {
-  const index = { anam: 0, diagn: 1, koment: 2 }[column];
+  const index = NOTE_COLUMNS.indexOf(column);
   return (
-    <div className="flex items-center justify-between gap-2 text-sm font-semibold text-primary-dark">
+    <div className="flex min-h-8 items-center justify-between gap-2 text-sm font-semibold text-primary-dark">
       {label}
-      <DiagnosisPicker species={species} field={{index, label}} apply={notes => append(notes[index])} />
+      <DiagnosisPicker species={species} field={{index, label}} apply={notes => append(notes[index] ?? "")} />
     </div>
   );
 }
